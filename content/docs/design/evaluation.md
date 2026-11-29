@@ -87,7 +87,7 @@ The main propagation loop:
 seed worklist: every statement that has_selection() after compute_roots
 
 while worklist is not empty:
-    stmt = pop statement with smallest selection (fewest symbols first)
+    stmt = pop statement with smallest selection (fewest rows first)
     apply update_state to stmt's selection   (the filter is not re-applied: reads carry it)
     if stmt has no selection: skip (nothing to propagate)
     for each dependent of stmt:
@@ -100,7 +100,7 @@ while worklist is not empty:
 `use("label")` or `forced` produce no selection in `compute_roots`, so they start outside
 the worklist. They enter only when notified by the substatements they depend on.
 
-**Priority.** Substatements are popped in order of selection size (fewest symbols first). This
+**Priority.** Substatements are popped in order of selection size (fewest rows first). This
 is a heuristic: processing the most-constrained substatements first tends to propagate tight
 constraints early, reducing wasted work downstream. It is free to be a heuristic — §5's
 order-independence means a different order would reach the same fixpoint, only slower.
@@ -108,26 +108,31 @@ order-independence means a different order would reach the same fixpoint, only s
 **Notification.** When substatement A is popped and has a selection, it notifies each entry in
 `A.dependents`, in the role that edge was wired with:
 
-- **Child role** (parent notifying child): child derives its selection from the parent's
-  current selection — unless the child materialises a layer (`search`, `loc`, `layer { }`),
-  whose selection is its own rows: an empty layer is an *empty* selection and empties the
-  parent like any other empty child, and only a layer that could not run at all is "no
-  opinion". Child enters the worklist if its selection changed.
-- **Parent role** (child notifying parent): the notifying child constrains the parent
-  against its own selection, keeping the parent rows that have evidence with it. Each
-  child does this as it resolves, and applying the constraints one at a time is what
-  makes siblings conjoin — a parent like `func { "a" ; "b" }` keeps the functions that
-  call `"a"` *and* `"b"`, and a child that selects nothing empties it. No child waits
-  for its siblings: each constraint is sound on its own
+- **Child role** (parent notifying child): a child that has no selection yet derives it
+  from the parent's current selection; a child that has one is narrowed against the
+  parent's, keeping the rows that have evidence with it. A child that materialises a
+  layer (`search`, `loc`, `layer { }`) always has one, its own rows: an empty layer is an
+  *empty* selection and empties the parent like any other empty child, and only a layer
+  that could not run at all is "no opinion". Child enters the worklist if its selection
+  changed.
+- **Parent role** (child notifying parent): the parent is constrained against every
+  child that has a selection by then, one child at a time, keeping the parent rows that
+  have evidence with it; if the parent has no selection yet, the first of them derives
+  it. A child that has not resolved has not spoken; it narrows the parent when it
+  notifies in turn. Applying the constraints one at a time is what makes siblings
+  conjoin — a parent like `func { "a" ; "b" }` keeps the functions that call `"a"`
+  *and* `"b"`, and a child that selects nothing empties it. No child waits for its
+  siblings: each constraint is sound on its own
   ([semantics §7](/docs/design/semantics/#selections)) and they commute, so §5's
   order-independence covers the order they arrive in.
-- **User role** (provider notifying user): the user substatement derives from the provider's
-  selection, as if the provider's symbols were its scope.
+- **User role** (provider notifying user): a user substatement with no selection takes
+  the provider's selection as its own (a `forced` use holds it until its parent
+  notifies); one that has a selection keeps the rows that are among the provider's rows.
 
-**What never travels.** Two kinds of rows are kept out of propagation. A selection whose
-read hit the safety cap is *capped*: it neither narrows a neighbour nor is narrowed by one,
-in either role, until a retry under a neighbour's constraint brings the read below the cap
-([Bounded Results](/docs/design/bounded-results)). And rows a statement read under its
+**What never travels.** Two kinds of rows are kept from narrowing anything. A selection
+whose own read hit its limit is *capped*: it narrows no neighbour, in either role — except
+an echo below it, which follows it down — while its neighbours still narrow it, and it is
+not read again ([Bounded Results](/docs/design/bounded-results)). And rows a statement read under its
 *result budget* may only travel where they cannot narrow an independent selection: a
 neighbour that merely echoes — a bare `{ }`, weak with a weak subtree — derives from them
 freely, while a neighbour with a selection of its own clears the budget before the read,
@@ -164,10 +169,10 @@ The algorithm terminates because:
 
 ```askl
 label("handlers") func("Handle") {  /* A: functions named Handle, labeled "handlers" */
-    "respond"                        /* B: symbols called by Handle */
+    "respond"                        /* B: symbols named respond, called by Handle */
 }
-use("handlers") macro {              /* C: macros that reference any "handlers" function */
-    func                             /* D: functions called by those macros */
+use("handlers") {                    /* C: the rows of "handlers" */
+    func                             /* D: functions called by those rows */
 }
 ```
 
@@ -175,14 +180,14 @@ Execution trace:
 
 | Phase | Event |
 |---|---|
-| `compute_roots` | A gets selection: `[Handle_1, Handle_2]`. B, C, D get no selection. |
 | `build_dependency_graph` | C.dependencies = `[(A, User, Necessary)]`. D.dependencies = `[(C, Child, Sufficient)]`. |
-| `run_worklist` seed | A enters worklist (has selection). B does not (no selection yet). |
-| Pop A | A notifies B (Child): B derives `[respond_1, respond_2]`. B enters worklist. |
-| | A notifies C (User, because A is labeled "handlers"): C derives `[macro_X]`. C enters worklist. |
-| Pop C (smaller) | C notifies D (Child): D derives `[init, run]`. D enters worklist. |
-| Pop B | B notifies A (Parent): A is constrained to handles that actually call `respond`. |
-| Pop D | D notifies C (Parent): C is constrained to macros that call the selected functions. |
+| `compute_roots` | A reads `[Handle_1, Handle_2]` and B reads `[respond_1]`: both carry a name. C (a use) and D (a bare type) get no selection. |
+| `run_worklist` seed | A and B enter the worklist (they have selections). C and D do not. |
+| Pop B (smaller) | B notifies A (Parent): A is constrained to the `Handle` instances that call `respond`: `[Handle_1]`. |
+| Pop A | A notifies B (Child): B is constrained to what `Handle_1` calls; it keeps `respond_1`. |
+| | A notifies C (User, because A is labeled "handlers"): C takes `[Handle_1]`. C enters the worklist. |
+| Pop C | C notifies D (Child): D derives `[init, run]`. D enters the worklist. |
+| Pop D | D is a weak echo ([semantics §9](/docs/design/semantics/#weakness)): it shows what C's rows call and narrows nothing. |
 | … | Continue until no selection changes. |
 
 Each iteration removes symbols or adds nothing. The loop exits when the worklist is empty.
@@ -213,8 +218,9 @@ interpretation contributes the property §2.2 relies on: the visit order
 is free, and monotonicity is what makes the answer independent of it.
 
 What is particular here is what sits in the lattice. Selections are
-instance sets closed per symbol, so a round's transfer function is a
-per-symbol semi-join against a neighbour rather than a rule body — and
+instance sets, so a round's transfer function is a semi-join against a
+neighbour — by instance on the side that refers or contains, by symbol
+on the side referred to — rather than a rule body — and
 weakness ([semantics §9](/docs/design/semantics/#weakness)) lets a node
 participate in the result without constraining anyone, which none of
 the four vocabularies has a word for.

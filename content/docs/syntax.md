@@ -1426,16 +1426,15 @@ label("handlers") "handler" {}
 
 ### Ordering: labels reference earlier statements
 
-A label may only be referenced from a **later** top-level statement:
-the statement that defines the label must come earlier in the query
-(statements are separated by `;` or a newline). For a label consumed
-by a layer-creating verb — e.g. a `@label` referenced inside a
-`layer { … }` block's ephemeral operations — this is enforced at parse
-time: a same-statement or forward reference is rejected, with a hint to
-split the query with `;` so the labelled statement comes first.
+A `@label` referenced inside a layer-creating verb — e.g. inside a
+`layer { … }` block's ephemeral operations — must be defined by an
+**earlier** top-level statement (statements are separated by `;` or a
+newline). This is enforced at parse time: a same-statement or forward
+reference is rejected, with a hint to split the query with `;` so the
+labelled statement comes first.
 
 ```askl
-@handlers "handler" {} ; "main" { #handlers }   /* OK — label defined earlier */
+@target "foo"; layer { ephemeral_instance(symbol_id="@target", object_id=1, start=60500, end=60600, instance_type=1) }   /* OK — label defined earlier */
 ```
 
 The rule exists because top-level statements are the query's only time
@@ -1444,6 +1443,10 @@ against the visibility left by earlier statements, and **nesting does
 not sequence materialisation** — everything inside one statement runs
 against the same pre-statement state, so only an earlier statement's
 label names a selection that is guaranteed complete.
+
+`use` and `#` are not checked for order: the reference is resolved by
+name, and the use takes the labelled statement's selection when that
+statement notifies it during evaluation.
 
 ## Shortcuts
 

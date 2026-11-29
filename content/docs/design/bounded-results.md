@@ -9,8 +9,8 @@ which symbols answer the query, and once while *assembling* the response
 that carries them. This page states the law that keeps the two apart,
 because they fail differently: a discovery bound threatens correctness,
 an assembly bound only threatens completeness of a listing. The engine
-treats them accordingly — one warns and refuses to propagate, the other
-marks and paginates.
+treats them accordingly — one warns and never narrows by what it holds,
+the other marks and paginates.
 
 The page assumes [Planning from Measured
 Cardinality](/docs/design/planning): probes, anchors, and the refinement
@@ -22,23 +22,39 @@ waves. Here we care about what happens when a bound is *hit*.
 reading rows — its own matches, or its neighbours' parents and children.
 Every such read carries `LIMIT k+1` where \(k\) is the safety cap
 (`--probe-cap`, shared with the probe so "resolved" and "not truncated"
-name the same threshold). If the read returns \(k+1\) rows, the
-statement's selection is **capped**: a truncated, order-arbitrary subset
-of the true answer. Three rules follow:
+name the same threshold). If the read of the statement's own rows fills
+its limit, the statement's selection is **capped**: a truncated,
+order-arbitrary subset of the true answer. Three rules follow:
 
 1. A capped selection is *flagged* (`Selection.capped`) and the flag
    survives every path that copies or derives from it — including the
    derive path, where a receiver's own filter can shrink the re-read
-   below the cap and hide the truncation.
-2. A capped selection is **not a participant in composition**: it
-   neither narrows its neighbours nor is narrowed by them. Constraining
-   from an arbitrary subset would silently drop correct answers; the
-   engine retries the read once a neighbour's constraint makes it more
-   selective, and composes only then.
+   below the cap and hide the truncation. What is derived from a capped
+   selection is capped too. The flag speaks of the statement's own rows
+   only: a read of its parents or children that fills its limit leaves
+   the statement whole. That family is recorded as cut — a row it holds
+   is still a true row, but its silence no longer proves a row
+   unrelated — and when a narrowing would drop rows on such evidence,
+   the engine asks the index which of them relate instead.
+2. A capped selection **narrows no neighbour**: absence from an
+   arbitrary subset proves nothing, and constraining by it would
+   silently drop correct answers. The one exception is an echo below
+   it — a bare `{ }` — which shows what its parent's shown rows relate
+   to and has nothing of its own to lose, so it follows the parent down.
+   A capped selection is itself narrowed like any other: kept whole, its
+   rows would be an unrelated sample of the index. A narrowing that drops
+   rows for want of evidence no read went far enough to rule out — or
+   because the neighbour is capped — leaves a subset, and marks it
+   capped. A capped read is not retried; the chance to keep a statement
+   below the cap comes before its read, when the refinement probes bind
+   it to a resolved neighbour
+   ([Planning §5](/docs/design/planning/#refinement)).
 3. A capped statement is *said*: the result carries
-   `too many results: this part of the graph is incomplete`, with advice
-   and without totals — counting the true size would cost the very scan
-   the cap exists to avoid.
+   `` too many results in `…`: this part of the graph is incomplete ``,
+   with advice and without totals — counting the true size would cost
+   the very scan the cap exists to avoid. A narrowing never says of a
+   capped statement that none of its rows relate to a neighbour: that is
+   a claim about every row the statement means.
 
 **Assembly capping is a pagination invitation.** Once the symbol set is
 settled, the response bounds what each node carries: its instance list and
@@ -78,9 +94,10 @@ keep. That bound holds only while no neighbour *consumes* the statement's
 rows: a neighbour with a selection of its own clears it, because pruning
 that neighbour against a truncated read would drop correct rows, while a
 neighbour that merely echoes — a bare `{ }` — leaves it in place
-([Evaluating the Fixpoint](/docs/design/evaluation)). A statement that
-stopped at this bound without hitting the safety cap says so with its own
-warning, naming the budget rather than the cap.
+([Evaluating the Fixpoint](/docs/design/evaluation)). A bare read is
+bounded by the tighter of this bound and the safety cap, and a statement
+whose read stopped at this bound is capped exactly as if it had hit the
+safety cap, with the same warning (§1).
 
 ## 3. Render-side assembly cap {#render-caps}
 
@@ -175,8 +192,8 @@ and inherits into nested scopes.
 
 - [Planning from Measured Cardinality](/docs/design/planning) — the
   probes and refinement waves that decide *when* a read is attempted.
-- [Evaluating the Fixpoint](/docs/design/evaluation) — the worklist a
-  capped selection abstains from.
+- [Evaluating the Fixpoint](/docs/design/evaluation) — the worklist in
+  which a capped selection narrows nobody.
 - [Layers and layer operations](/docs/design/layers) — where the
   `truncated` bit lives.
 - [HTTP API](/docs/api) — the wire format of everything above.
