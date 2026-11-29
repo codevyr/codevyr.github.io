@@ -70,7 +70,7 @@ propagation in which neighbouring substatements constrain each other
 through **edge evidence**
 ([semantics §7](/docs/design/semantics/#selections)). Write
 \(\mathrm{sym}(x)\) for the symbol an instance \(x\) belongs to, and
-\(\hat{E}_{c,n}\) for the evidence relation between \(c\)'s symbols and
+\(\hat{E}_{c,n}\) for the evidence relation between \(c\)'s instances and
 neighbour \(n\)'s — the edges of the kinds their nesting asks for,
 oriented from \(c\)'s side, so that \(\hat{E}_{c,n}\) is the union of its
 per-kind parts \(\hat{E}^{\mathrm{rel}}_{c,n}\). The **constraining
@@ -83,13 +83,16 @@ selection to a substatement that has none
 This page uses one direction of that equation, once per constraining
 neighbour \(n\):
 
-$$N_c \;\subseteq\; \bigl\{\, x \in D(c) \;:\; \exists\, y \in N_n.\; \bigl(\mathrm{sym}(x),\, \mathrm{sym}(y)\bigr) \in \hat{E}_{c,n} \,\bigr\}$$
+$$N_c \;\subseteq\; \bigl\{\, x \in D(c) \;:\; \exists\, y \in N_n.\; (x,\, y) \in \hat{E}_{c,n} \,\bigr\}$$
 
 Each constraining neighbour is thus a necessary condition on \(N_c\) *on
 its own*, dropping the others being a weakening — which is what lets the
 refinement below pick whichever single one it likes. Evidence is matched
-per symbol, since only \(\mathrm{sym}(x)\) occurs on the left; §5's roles
-are lifted to symbol level for exactly that reason.
+per instance on the side that refers or contains and per symbol on the
+side referred to — a reference is evidence for the instance that encloses
+it, and for every instance of the symbol it names; containment relates
+two instances — and §5's roles match at the same grain for exactly that
+reason.
 
 **Monotonicity.** The worklist only ever narrows: at every intermediate
 stage the current selection of any substatement is a superset of \(N_c\).
@@ -149,23 +152,28 @@ the coercion that lets an id list stand where §2 speaks of instances. For
 an arbitrary set \(S \subseteq \mathrm{Inst}\) and one edge kind
 \(\mathrm{rel}\), the **role** \(\rho_{\mathrm{rel}}(S)\) is the
 semi-join image of \(S\) under that kind, taken in the direction that
-puts the candidate on the left and lifted to symbol level:
+puts the candidate on the left and matched at the grain evidence is (§2):
 
-$$\rho_{\mathrm{rel}}(S) \;=\; \{\, x \in \mathrm{Inst} \;:\; \mathrm{sym}(x) \in \mathrm{rel\text{-}image}(S) \,\}$$
+$$\rho_{\mathrm{rel}}(S) \;=\; \{\, x \in \mathrm{Inst} \;:\; \exists\, y \in S.\; (x, y) \in \mathrm{rel} \,\}$$
 
-where \(\mathrm{rel\text{-}image}(S)\) is the set of symbols joined by a
-\(\mathrm{rel}\) edge to the symbol of some member of \(S\). The lifting
-matters: because evidence matches per symbol (§2), roles must too, or a
-refined set could drop a co-instance the worklist would have kept. Two
+where \((x, y) \in \mathrm{rel}\) says that a \(\mathrm{rel}\) edge joins
+\(x\) to \(y\): by symbol on the side referred to — a candidate that is
+referred to is admitted with every instance of its symbol — and by
+instance on the side that refers or contains. The grain matters both
+ways. Matched coarser than evidence, a role admits instances the worklist
+will drop, and a statement can stay capped for nothing: one container
+holding one instance of a symbol with thousands of instances (`init_module`
+has one per driver on the kernel) would admit them all. Matched finer, a
+refined set could drop an instance the worklist would have kept. Two
 properties carry the soundness argument of §6.
 
 - **Domination.** For every \(S\) and every edge kind, the instances that
   something in \(S\) evidences *through that kind* are inside the role:
   \((\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[S] \subseteq \rho_{\mathrm{rel}}(S)\),
   writing
-  \((\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[S] = \{\, x \in \mathrm{Inst} : \exists\, y \in S.\; (\mathrm{sym}(x), \mathrm{sym}(y)) \in \hat{E}^{\mathrm{rel}}_{c,n} \,\}\)
+  \((\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[S] = \{\, x \in \mathrm{Inst} : \exists\, y \in S.\; (x, y) \in \hat{E}^{\mathrm{rel}}_{c,n} \,\}\)
   for the inverse image of \(S\) under evidence of that kind.
-  The role reads the same edges at the same symbol level and adds none of
+  The role reads the same edges at the same grain and adds none of
   the conditions a read may impose on top (direct-only containment, the
   result budget), so it can only be the more permissive of the two.
 - **Monotonicity.** \(S \subseteq S'\) implies
@@ -179,12 +187,22 @@ relationship carries both edge kinds, one conjunctive role would be
 unsound (an edge of *either* kind is evidence), so the neighbour
 contributes one probe per kind — a **branch** — and \(c\) resolves iff
 every branch resolves, its set being the union of the branch results.
-With one neighbour bound, a branch *combination* is a single branch; with
-several (below) it is one branch per bound neighbour, their product capped
-at four, a candidate with a wider fan-out staying on the predicate path.
 Because the branches are
 unioned, a resolved set can hold more than \(k\) ids: the cap bounds each
-branch, not their union. Waves iterate to a fixpoint: a substatement
+branch, not their union. Each role is itself read under a budget of ten
+rows per row of the cap; a role that overflows it makes the probe answer
+**Capped** whatever the size of the intersection, so a neighbour too hot
+to refine by leaves the statement to the read cap.
+
+With several neighbours bound (below), the probe does not intersect one
+role per neighbour, which would need every role to fit its budget alone.
+It **walks** one bound neighbour — reads what that neighbour leads to
+along every kind the edge accepts, one arm per kind, unioned — and
+**tests** each candidate the walk reaches against every other bound
+neighbour, in SQL, a candidate passing a test through an edge of either
+kind. Only the walk is budgeted: a tested neighbour of any size cannot
+make the probe cap. The probe resolves when the walk was read whole and
+the survivors fit the cap. Waves iterate to a fixpoint: a substatement
 resolved in wave \(i\) can serve as the binding for its other neighbours
 in wave \(i+1\), so constraint flows across the tree.
 
@@ -192,10 +210,14 @@ in wave \(i+1\), so constraint flows across the tree.
 candidate first binds its **smallest** resolved neighbour alone: a role's
 evaluation cost scales with the bound set, and when one neighbour can bound
 the statement, conjoining a broad one buys no resolving power and costs a
-great deal. Only when that attempt caps does the next widen by one
-neighbour, and a candidate re-probes only under a composition **strictly
-more restrictive** than any it has tried — a neighbour composed in anew,
-or one that has narrowed since. The refined result is a larger — still
+great deal. Only when that attempt caps does the next widen: the two
+tightest neighbours, one walked and the other tested, then the other way
+round; then the three tightest, each walking in turn; and so on. A
+candidate **never repeats an attempt** on the same inputs — which
+neighbours, how many ids each, which one is walked. Each round it makes
+the first attempt in that order it has not made; once it has made them
+all, only a neighbour that resolves later gives it a new one. The refined
+result is a larger — still
 sound — superset; the worklist narrows the rest. Binding any subset of the
 constraining neighbours is sound: by §2 each is a condition \(N_c\) must
 satisfy regardless of the others, so refining against some of several
@@ -208,10 +230,12 @@ others' conditions to the worklist.
 **fusable** — all of it goes into the one database statement the cap
 truncates, so nothing is filtered after the limit — and the visible layer
 set is the same when the probe runs and when the read runs. Then a wave-0
-resolution equals \(\mathrm{ids}(D(c))\), and a refinement resolution
-equals
-\(\mathrm{ids}\bigl(D(c) \cap \rho_{\mathrm{rel}}(\mathrm{inst}(\mathrm{res}(n)))\bigr)\).
-In both cases the cap never truncated the returned set (it fired only in
+resolution equals \(\mathrm{ids}(D(c))\), and a refinement branch bound
+to one neighbour equals
+\(\mathrm{ids}\bigl(D(c) \cap \rho_{\mathrm{rel}}(\mathrm{inst}(\mathrm{res}(n)))\bigr)\);
+a probe bound to several equals the ids of the instances of \(D(c)\) in
+some role of the walked neighbour and in some role of every tested one.
+In every case the cap never truncated the returned set (it fired only in
 the discarded Capped case), so resolutions are deterministic and complete
 for their predicate.
 
@@ -255,7 +279,7 @@ Wave 0: \(\mathrm{res}(c) = \mathrm{ids}(D(c))\) by Theorem 1, and
 binding \(n\), itself resolved in some wave \(\le i\), and take
 \(x \in N_c\). Then \(x \in D(c)\), and since \(n\) constrains \(c\), §2
 gives \(y \in N_n\) with
-\(\bigl(\mathrm{sym}(x), \mathrm{sym}(y)\bigr) \in \hat{E}_{c,n}\). That
+\((x, y) \in \hat{E}_{c,n}\). That
 relation is the union of its per-kind parts, so the witnessing edge has
 some kind \(\mathrm{rel}\), and
 \(x \in (\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[N_n]\). The induction
@@ -265,27 +289,27 @@ domination followed by monotonicity (§5) yields
 $$x \;\in\; (\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[N_n] \;\subseteq\; \rho_{\mathrm{rel}}(N_n) \;\subseteq\; \rho_{\mathrm{rel}}\bigl(\mathrm{inst}(\mathrm{res}(n))\bigr)$$
 
 and hence \(x \in D(c) \cap \rho_{\mathrm{rel}}(\mathrm{inst}(\mathrm{res}(n)))\),
-which by Theorem 1 is what that kind's branch enumerates. So there is a
-combination — with one neighbour bound, the single branch for
-\(\mathrm{rel}\); with several, the same argument per neighbour picks one
-branch of each — all of whose branches \(x\) satisfies, and \(c\)'s
-resolved set, being the union over combinations, keeps \(x\). ∎
+which by Theorem 1 is what that kind's branch enumerates, and \(c\)'s
+resolved set, the union of its branches, keeps \(x\). With several
+neighbours bound, the same argument for each of them gives \(x\) an edge
+of some kind into its role: \(x\) is among the candidates the walk
+reaches and passes every test, so the resolved set keeps it. ∎
 
 Soundness is exactly the contract both consumers (§7) require: a resolved
 set is *exact in composition* — it may exceed \(N_c\), never undershoot it.
 
-**Theorem 3 (termination).** The refinement loop runs at most
-\(\lvert\text{substatements}\rvert\) waves. Two things bound it.
-*Permanence*: a resolved substatement keeps the set it resolved to, is
+**Theorem 3 (termination).** The refinement loop ends. Two things bound
+it. *Permanence*: a resolved substatement keeps the set it resolved to, is
 never re-probed, and never returns to being capped, so the number of
-unresolved substatements never rises. And the *retry rule* of §5: a
-candidate re-probes only under a composition strictly more restrictive
-than any it has tried, and compositions are bounded by its neighbour
-count. So a wave that resolves nothing does **not** end the loop — that is
-exactly when a wider composition is worth trying — and the loop ends when
-no candidate has an untried, more restrictive composition left. The engine
-caps the rounds at the number of substatements as a backstop; the bound
-has never been what stopped a real query.
+unresolved substatements never rises and a resolved neighbour's inputs
+never change. And the *retry rule* of §5: a candidate never repeats an
+attempt on the same inputs, and the attempts open to it are finitely
+many, bounded by its neighbour count. So a wave that resolves nothing does
+**not** end the loop — that is exactly when a wider composition is worth
+trying — and the loop ends when no candidate has an untried attempt left.
+The engine caps the rounds at eight times the number of substatements in
+the statement, plus eight, as a backstop; the bound has never been what
+stopped a real query.
 
 ## 7. Consumers of resolved sets {#consumers}
 

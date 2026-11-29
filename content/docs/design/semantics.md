@@ -215,7 +215,7 @@ and why it is the right place to start looking for one.
 A query is a forest of *substatements*
 ([terminology](/docs/design/overview/#terminology)), each holding a
 command, a **scope** of child substatements, and a **selection** — the
-instances it currently holds, a set closed per symbol.
+instances it currently holds.
 
 ```askl
 func("processRequest") {   /* substatement A: functions named processRequest */
@@ -230,9 +230,16 @@ command \(c\)'s selection.
 
 **What counts as evidence.** Write \(\mathrm{sym}(x)\) for the symbol an
 instance \(x\) belongs to. For a command \(c\) and a neighbour \(n\), the
-**evidence relation** \(\hat{E}_{c,n}\) is a relation *between symbols* —
+**evidence relation** \(\hat{E}_{c,n}\) is a relation *between instances* —
 a reference edge or a containment edge, whichever the nesting between the
-two asks for, oriented from \(c\)'s side to \(n\)'s. Swapping the roles
+two asks for, oriented from \(c\)'s side to \(n\)'s; for a `use()`
+provider, being one of its rows. A containment edge relates the instance
+that contains to the instance it contains. A reference edge relates the
+instance that encloses the reference to every instance \(y\) of the
+symbol it names: a reference is written in one place, so it is evidence
+for the instance around that place and for no other instance of the same
+symbol, while what it names is a symbol, which \(\mathrm{sym}(y)\) alone
+decides. Swapping the roles
 inverts it, \(\hat{E}_{n,c} = \hat{E}_{c,n}^{-1}\), so each of the two
 neighbours reads the same edges in its own direction and there is no
 ambiguity about which way a condition points.
@@ -248,7 +255,7 @@ Weak neighbours (§9.1) are not among them and impose nothing. Every
 constraining neighbour is a condition in its own right, and a row
 survives only when it has evidence with **every** one of them:
 
-$$N_c \;=\; \Bigl\{\, x \in D(c) \;:\; \forall\, n \in \mathrm{Cons}(c).\;\; \exists\, y \in N_n.\;\; \bigl(\mathrm{sym}(x),\, \mathrm{sym}(y)\bigr) \in \hat{E}_{c,n} \,\Bigr\}$$
+$$N_c \;=\; \Bigl\{\, x \in D(c) \;:\; \forall\, n \in \mathrm{Cons}(c).\;\; \exists\, y \in N_n.\;\; (x,\, y) \in \hat{E}_{c,n} \,\Bigr\}$$
 
 Sibling children therefore **conjoin**: `func { "a" ; "b" }` keeps the
 functions that call `"a"` *and* `"b"`, and a child that selects nothing
@@ -272,12 +279,14 @@ matches too gets one note naming both. A neighbour that was already empty
 passes on an emptiness that was already reported, so it raises nothing.
 
 Two properties now follow from the formula instead of having to correct
-it. Evidence is **matched per symbol** — only \(\mathrm{sym}(x)\) occurs
-on the left, so if any instance of a symbol is evidenced then every
-instance of it survives, which is what it means for a selection to be
-closed per symbol, and what forces the
-[planner](/docs/design/planning/#refinement) to work at symbol level as
-well. And a `use()` provider's edge is
+it. Evidence is **matched where it was written** — per instance on the
+side that refers or contains, per symbol on the side referred to — so
+when one instance of a symbol encloses a reference, that instance
+survives and the symbol's other instances need evidence of their own,
+while every instance of the symbol referred to survives together. A
+selection is therefore not closed per symbol, and the
+[planner](/docs/design/planning/#refinement) matches at the same grain.
+And a `use()` provider's edge is
 **one-way**: the provider appears in its user's \(\mathrm{Cons}\), the
 user never in the provider's, so a query carrying a label is covered by
 the same equation as one that does not — with the constraint flowing in
@@ -317,11 +326,11 @@ $$N_c \;\subseteq\; \text{read} \;\subseteq\; D(c)$$
 The left inclusion is what lets the engine begin the descent at the reads
 rather than at the denotations: a narrowing iteration lands on the
 greatest fixpoint only if it starts above it, and every read is above it.
-It holds for a read that ran to completion; a read cut off by the safety
-cap is an arbitrary subset that may have lost members of \(N_c\), so the
-engine flags such a selection as *capped* and keeps it out of the
-iteration until a retry completes
-([Bounded Results](/docs/design/bounded-results)).
+It holds for a read that ran to completion; a read cut off by its limit
+is an arbitrary subset that may have lost members of \(N_c\), so the
+engine flags such a selection as *capped*: it narrows no neighbour, it is
+still narrowed by its neighbours, and its part of the answer is reported
+incomplete ([Bounded Results](/docs/design/bounded-results)).
 The right one is why a read is worth caching where a selection is not
 ([From Result to Cache §5](/docs/design/derivation/#upper-bound)), and
 making it tight is the whole business of
