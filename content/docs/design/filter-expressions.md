@@ -4,6 +4,20 @@ description: "Boolean operators inside one dimension, record merge across dimens
 weight: 107
 ---
 
+> **Changed by one expression per kind (2026-12).** A statement now holds
+> at most one expression of each kind (name, type, project, package,
+> relationship). Two of one kind side by side are refused, with both ways to
+> join them (`"a" "b"` → `"a" or "b"` / `"a" and "b"`; `project("a")
+> project("b")` used to keep `b`); different kinds side by side mean `and`.
+> `or` and `and` across kinds are accepted (`"foo" or func`,
+> `project("a") or package("b")`): an `or` is an anchor only when each part
+> is. A conjunction that can never match (`"a" and "b"`, `func and data`) is
+> refused with the `or` to write. The cascade below now holds only between
+> what is carried into a statement and its own term of a kind. Where this
+> page says otherwise (§3 cross-dimension compounds and `or` versus
+> juxtaposition, §7 builder checks, §8, §9 last paragraph), the
+> [syntax reference](/docs/syntax/#one-expression-per-kind) holds.
+
 **Status: adopted 2026-08-22 and implemented in the engine that week** —
 the slot cascade, `or`/`and`/`not` with parentheses, the positive
 `package(...)` filter and typed arguments all shipped; the
@@ -101,10 +115,11 @@ structured, externally atomic. Across slots the only combinator is
 juxtaposition — AND by the record law — so \(F_c\) is a record, never a
 formula.
 
-**Cross-dimension compounds.** An expression that mixes dimensions and
-contains no anchor — `(project("a") and func) or (project("b") and
-method)` — is a builder error: *cross-dimension filter; use
-juxtaposition, or split into siblings*. Per-project type scoping is
+**Cross-dimension compounds.** *(Accepted since one expression per kind;
+the paragraph records the August design.)* An expression that mixes
+dimensions and contains no anchor — `(project("a") and func) or
+(project("b") and method)` — was a builder error: *cross-dimension
+filter; use juxtaposition, or split into siblings*. Per-project type scoping is
 written as siblings:
 
 ```text
@@ -125,17 +140,19 @@ anchor-capable atom **not under `not`**. Bare type selectors are dual
 anchored statement: all functions except those matching `test_*`. A
 negation alone anchors nothing.
 
-**`or` versus juxtaposition between anchors.** Both disjoin, but they
-are observably different, and deliberately so: an all-anchor
+**`or` versus juxtaposition between anchors.** *(Two names side by side
+are refused since one expression per kind; `or` is the one spelling.)*
+Both disjoined, but they were observably different, and deliberately so: an all-anchor
 `or`-group forms **one** branch with one no-match probe for the whole
 disjunction, while juxtaposed anchors remain separate branches with
 per-branch probes. `"a" or "b"` says *either is fine, don't warn me*;
 `"a" "b"` says *each of these should exist*.
 
-**Two shapes are rejected rather than read charitably.** An `or` whose
-operands are not all anchors or all filters — `"foo" or func` — has no
-reading as one branch or one slot, half of it selecting and half
-constraining, and is refused with a span. So is `not not x`: double
+**Two shapes are rejected rather than read charitably.** *(The first is
+accepted since one expression per kind: `"foo" or func` is a filter, an
+anchor only when each part is.)* An `or` whose operands are not all
+anchors or all filters — `"foo" or func` — was refused with a span, as
+having no reading as one branch or one slot. So is `not not x`: double
 negation is removed, not evaluated.
 
 ## 4. Inheritance: the slot cascade {#slot-cascade}
@@ -308,8 +325,9 @@ project("a") { not project("test") }  // a AND NOT test (exclusions accumulate)
 func and not g"test_*"                // anchored: all functions except test_*
 (func and "foo") or (method and "bar")// one anchor branch; never inherits
 (project("a") and func) or (project("b") and method)
-                                      // builder error: anchor-free cross-dimension
-                                      // filter → write as two siblings
+                                      // was a builder error (anchor-free cross-
+                                      // dimension filter); accepted since one
+                                      // expression per kind
 any "bar"                             // bar of any type (type slot reset; other slots inherit)
 ```
 
