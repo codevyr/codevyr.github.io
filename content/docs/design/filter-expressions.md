@@ -235,13 +235,10 @@ includes symbols belonging to no project at all. The reference
 documentation states this in one explicit paragraph rather than
 leaving it to be discovered.
 
-**The `!`/`not` confusable.** `!"foo"` (*force* this selector) and
-`not "foo"` (*exclude* this name) will sit in the same lexical
-position while meaning nearly opposite things, and every mainstream
-language reads `!` as negation. `!` keeps working now; the adopted
-direction is to deprecate the `!` sugar in favour of the existing
-`forced(...)` spelling once `not` lands, so that the only negation-
-shaped token in the language is negation.
+**No `!`.** The only negation-shaped token in the language is
+negation: `not "foo"` excludes the name. Drawing a line the index lacks
+is the statement word `forced` (`"p" { forced "foo" }`), which is no
+part of an expression.
 
 ## 7. Surface syntax {#surface-syntax}
 

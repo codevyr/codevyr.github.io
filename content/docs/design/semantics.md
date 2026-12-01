@@ -346,8 +346,11 @@ one satisfied sufficient dep enables the first output; the rest narrow it.
 
 - `use("label")` — waits for the substatement with `label("label")` to resolve. There is nothing
   to look up until the provider has a selection.
-- `forced` — waits for its parent to propagate. It derives its selection directly from the
-  parent's result and has nothing to compute on its own.
+
+A statement written with `forced` depends on nothing of its parent: it is a child of a fourth
+kind, *drawn*, selected by itself as a top-level statement is, and its line is drawn at assembly
+from every row of the parent to every row of the statement. It takes no part in the dependency
+graph between the two, and none in the core of §8.
 
 The graph these kinds induce, and the order it is walked in, belong to
 [Evaluating the Fixpoint](/docs/design/evaluation).
