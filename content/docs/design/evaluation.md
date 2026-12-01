@@ -71,7 +71,9 @@ what makes `search("a") { search("b") }` compose:
 - `"processRequest"` → resolved by its probe (or predicate query) → initial selection
 - `func`, bare type selectors, `project(...)` → pure constraints: no
   query of their own; they derive from neighbours during propagation
-- `use("label")`, `forced` → produce no initial selection (they wait for propagation)
+- `use("label")` → produces no initial selection (it waits for propagation)
+- a statement written with `forced` → read on its own words, as a top-level
+  statement is; its parent's rows bound nothing of the read
 
 Each initial selection is a superset of the command's final selection,
 because a read applies the command's own predicate and whatever
@@ -88,7 +90,6 @@ seed worklist: every statement that has_selection() after compute_roots
 
 while worklist is not empty:
     stmt = pop statement with smallest selection (fewest symbols first)
-    apply update_state to stmt's selection   (the filter is not re-applied: reads carry it)
     if stmt has no selection: skip (nothing to propagate)
     for each dependent of stmt:
         result = stmt.notify(dependent)
@@ -97,8 +98,9 @@ while worklist is not empty:
 ```
 
 **Seeding.** Only substatements with an initial selection enter the worklist. Substatements like
-`use("label")` or `forced` produce no selection in `compute_roots`, so they start outside
-the worklist. They enter only when notified by the substatements they depend on.
+`use("label")` produce no selection in `compute_roots`, so they start outside
+the worklist. They enter only when notified by the substatements they depend on. (The filter
+is not re-applied when a substatement is popped: its reads carry it.)
 
 **Priority.** Substatements are popped in order of selection size (fewest symbols first). This
 is a heuristic: processing the most-constrained substatements first tends to propagate tight

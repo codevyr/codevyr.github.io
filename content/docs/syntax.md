@@ -212,7 +212,7 @@ search: 'limit' expects an integer, found the string "500" — write limit=500
 
 This matters because arguments used to be strings without exception. Queries
 written before argument types existed need the quotes removed from `limit`,
-`whole_word`, `inherit`, `forced`, and `loc()`'s line number.
+`whole_word`, `inherit`, and `loc()`'s line number.
 
 Which type an argument takes follows what it means, not what it looks like.
 `case="smart"` stays a string because it is one of three named modes, not a
@@ -321,7 +321,7 @@ own and is rejected with a hint instead of silently returning an empty result.
 | `label("name")` / `@name` | Label this statement for reuse |
 | `unnest` | List every descendant, folded symbols included |
 | `nested` | List exactly one structural level |
-| `!` (forced) | Force display of relationships |
+| `forced`, `forced(calls)` | The line from the parent is drawn by the query, not read from the index; no condition (see [forced](#forced)) |
 
 > **Weakness is inferred, not written.** There is no weak marker: bare
 > `{ }` scopes and commands with only filters are non-constraining
@@ -354,8 +354,9 @@ statement; newlines are allowed inside parentheses.
 type selectors (bare or named), `project(...)`, `package(...)`,
 `filter(...)`, `ignore(...)`. Everything else is rejected with a hint:
 traversal modes (`unnest`, `nested`), `inherit(...)` and labels are not
-predicates; `search(...)`, `loc(...)`, layer literals, and `!"..."` are
-not a single predicate query; bare `any` and `select` constrain nothing.
+predicates; `search(...)`, `loc(...)` and layer literals are not a single
+predicate query; bare `any` and `select` constrain nothing; `forced` is a
+word of its statement, written beside the expression (`forced "a" or "b"`).
 Inside an expression a verb contributes only its predicate — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
 
@@ -1359,16 +1360,51 @@ search("EXPORT_SYMBOL", whole_word=true, limit=2000)
 
 See **[search()](/docs/design/search)** for the full architecture — the four SQL variants, the pg_trgm / tsvector pipeline, the byte-offset PL/pgSQL helper, and the correctness invariant across filter compositions. The results `search()` produces live on a per-query **ephemeral layer**; see **[Layers](/docs/design/layers)** for that data model and **[Caching](/docs/design/caching)** for how repeat and composed queries are kept cheap.
 
-### forced (Override Relationships)
+### forced (Draw a Line Yourself) {#forced}
 
-Forces display of relationships that don't exist in the actual code.
+`forced` is a word of the statement it is written on: the line from the
+statement's parent is drawn by the query, from every symbol the parent
+selects to every symbol the statement selects, whether or not the index
+has one.
 
-**Syntax:**
 ```askl
 "parent" {
-    !"forced_child"
+    forced "child"
 }
 ```
+
+The word may stand anywhere among the statement's terms, and what follows
+it is an ordinary statement: `forced project("other") func "child"`,
+`forced "a" or "b"`, `forced #label`. A forced statement keeps its own
+braces, read from the index as any other: `"vfs_read" { forced "kfree" { } }`
+lists what `kfree` relates to.
+
+**A drawn line is no condition.** The forced statement is selected by
+itself, as a top-level statement would be. It narrows neither end: the
+parent keeps every symbol it has whatever the forced statement matches,
+and the forced statement is shown even where the parent matched nothing.
+It bridges nothing either, so `func { "a"; forced "b" }` lists the
+functions that relate to `a`; a parent with only a forced child still
+needs a name of its own.
+
+**A drawn line states what its `forced` says, and nothing otherwise.**
+`forced(calls) "child"` draws a call. The words are `calls`, `writes`,
+`takes` / `reads`, `holds` and `declares`, joined with `and`
+(`forced(calls and writes) "child"`); `refs` is the same as no word. A
+role word and a relation word are two rows, as the index would store them.
+The relationship word in force is then applied to the drawn line as to a
+line read from the index, so `"parent" calls { forced "child" }` draws no
+line, and says so:
+
+```
+`forced "child"` draws a line that states nothing, and `calls` passed over
+it: write `forced(calls) "child"`
+```
+
+**Refused:** `forced` on a top-level statement (a line needs a parent to
+start from); `or`, `not` and `has` inside `forced( … )` (a drawn line is a
+fact, not a test, and containment is the tree the answer nests by);
+`forced` inside a filter expression; `forced` twice in one statement.
 
 **When to use:**
 - Function pointer calls not detected by analysis
@@ -1417,11 +1453,11 @@ label("handlers") "handler" {}
 
 The `#` prefix is shorthand for `use("...")`.
 
-**Forced usage:**
+**Drawn to a label:**
 
 ```askl
 label("handlers") "handler" {}
-"main" { use("handlers", forced=true) }  /* Force the relationship */
+"main" { forced #handlers }  /* Draw a line from main to every handler */
 ```
 
 ### Ordering: labels reference earlier statements
