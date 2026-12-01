@@ -143,7 +143,7 @@ observed fully alive or absent, never hollow-but-present.
 ## 5. What a key must name {#filter-aware-hashing}
 
 Two demands land on the key. It must reflect the filters in scope, or
-`project("X") search(q)` would collide with an unscoped `search(q)` —
+`search(q) where project("X")` would collide with an unscoped `search(q)` —
 met by folding the whole filter tree into the hash, which is the only
 filter-awareness anywhere in the cache and costs no per-filter branch
 ([Layer Keys and Hashing](/docs/design/layer-keys/#filter-hash) has the

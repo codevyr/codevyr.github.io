@@ -134,7 +134,7 @@ mod("api/handlers") { func }
 
 Returns the module and all functions physically located within it.
 
-> **Performance Note:** Inside scopes, bare type selectors like `func` are pure constraints—the engine derives their rows from the neighbouring statements instead of querying all symbols, choosing the cheapest direction from measured cardinality. To explicitly enumerate all functions regardless of context, use `func select` (budget-bounded).
+> **Performance Note:** Inside scopes, bare type selectors like `func` are pure constraints—the engine derives their rows from the neighbouring statements instead of querying all symbols, choosing the cheapest direction from measured cardinality. To explicitly enumerate all functions regardless of context, write the top-level statement `all where func` (budget-bounded).
 
 ### Find What Module Contains a Function
 

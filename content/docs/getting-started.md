@@ -177,8 +177,9 @@ that the parent really refers to the child
 
 **Q: My query errors with "selects nothing … add an anchor"**
 A: A query made only of constraints (`func`, `project(...)`) cannot select
-anything by itself. Add a name (`"main"`), a `search(...)`, or `select` to
-explicitly enumerate everything the constraints allow (budget-bounded)
+anything by itself. Add a name (`"main"`) or a `search(...)`, or start from
+`all where …` (`all where func`) to explicitly enumerate everything the
+constraints allow (budget-bounded)
 
 **Q: Function names don't match**
 A: Remember matching is exact - check spelling and case

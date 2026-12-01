@@ -71,7 +71,7 @@ Three properties are worth pointing out:
 ## Where the time goes {#performance}
 
 On the representative deployment (94k `content_store` rows, 1.9 GB
-compressed), the query `project("linux") search("mana_ib_reg_user_")`
+compressed), the query `search("mana_ib_reg_user_") where project("linux")`
 measures at about **800 ms hot-cache**, against about 1120 ms cold. The
 hot path breaks down as:
 

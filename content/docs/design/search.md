@@ -10,7 +10,7 @@ selection, every byte-range occurrence of that string in the source content of
 every indexed file — subject to whatever filters (`project(...)`, etc.) are in
 scope. Downstream verbs compose with it like any other selector:
 `search("foo") { }` walks the children of every match, and
-`project("kubernetes") search("HandleFunc")` scopes to one project.
+`search("HandleFunc") where project("kubernetes")` scopes to one project.
 
 It is also where the rest of the chapter has to pay. What the earlier pages call
 a populate, a shard, or a key is here a concrete SQL pipeline over 1.9 GB of
@@ -125,7 +125,7 @@ The middle step dominates, because GIN indexes are *lossy* — a trigram bitmap
 says "some of these rows match, plus false positives, indistinguishably" — so
 PostgreSQL must fetch every candidate and re-evaluate the predicate against its
 content: ~700 ms of an ~800 ms hot-cache
-`project("linux") search("mana_ib_reg_user_")`, against ~5 ms for the index scan
+`search("mana_ib_reg_user_") where project("linux")`, against ~5 ms for the index scan
 and ~1.5 ms for offset extraction
 ([full breakdown](/docs/design/search-appendix/#performance)).
 
@@ -253,8 +253,8 @@ cross-project shared content.
 The test `search_cross_project_shared_content_scopes_to_filter` in
 `askld/src/all_tests.rs` guards it: fixture rows put one `cs_shared`
 content_hash under two projects, then verify that
-`project("search_proj_1") search("shared_token")` and
-`project("search_proj_2") search("shared_token")` produce **disjoint** output
+`search("shared_token") where project("search_proj_1")` and
+`search("shared_token") where project("search_proj_2")` produce **disjoint** output
 node sets.
 
 Nothing in the code path is `project`-specific. Any future `FilterLeaf`

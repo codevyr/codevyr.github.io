@@ -252,9 +252,10 @@ Verbs in Askl fall into three categories:
 | `mod("name")` | Select modules matching a name |
 | `file("name")` | Select files matching a name |
 | `dir("name")` | Select directories matching a name |
-| `use("label")` / `#label` | Select symbols from a labeled statement |
-| `search("text")` | Full-text search: create a symbol per byte-range match of `text` in indexed source content |
-| `select` | Make the statement **binding**: enumerate everything the statement's filters allow (budget-bounded), and keep the statement constraining in composition |
+| `use("label")` / `#label` | A [source](#sources): the symbols a labeled statement selected |
+| `search("text")` | A [source](#sources): full-text search, creating a symbol per byte-range match of `text` in indexed source content |
+| `all` | A [source](#sources): the whole index, top level only; `all where func` enumerates every function (budget-bounded) |
+| `select` | Inside braces: make the statement **binding**: enumerate everything the statement's filters allow (budget-bounded), and keep the statement constraining in composition. At top level the form is `all where …` |
 
 ### One expression per kind {#one-expression-per-kind}
 
@@ -306,9 +307,107 @@ matches either, `X { A ; B }` two children that conjoin
 Every query group — a *component*: one or more top-level statements with
 their nested scopes, joined by label references — must contain at least one
 **anchor**: a name, a name filter (`filter("exact_name"/"compound_name", …)`),
-`search(...)`, `loc(...)`, a layer literal, or `select`. A group made only of constraints
+`search(...)`, `loc(...)`, a layer literal, or `all`. A group made only of constraints
 (`func`, `project(...)`, `filter("type", ...)`) cannot produce anything on its
 own and is rejected with a hint instead of silently returning an empty result.
+
+### Sources: `where`, `union`, `all`, `quiet` {#sources}
+
+**A source is a set fixed before any candidate is looked at.** There are
+five:
+
+| Source | The set |
+|---|---|
+| `#x` / `use("x")` | what the statement labelled `@x` selected |
+| `search("text")` | the matches of a literal in the indexed source text |
+| `loc("file", line)` | the code at one line |
+| `layer { … }` | the symbols a layer literal makes |
+| `all` | the whole index (top level only) |
+
+Every other term — a name, a type word, `project(...)`, `package(...)`,
+`filter(...)`, `not …` — is a **test**: something true or false of one
+candidate.
+
+**A source is followed by `where` and the tests that filter it.**
+
+```askl
+#x where func                          /* the functions among x's rows */
+search("TODO") where project("linux")  /* the matches in project linux */
+all where func                         /* every function, budget-bounded */
+#x where "a"                           /* the rows of x named a */
+```
+
+After `where` a name filters too: `#x where "a"` is the rows of `x` named
+`a`, not `x` and every `a`. The tests after `where` follow the usual
+rules — [one expression per kind](#one-expression-per-kind), and `and`,
+`or`, `not` between them: `#x where func and not "main"`. A statement that
+writes no source has no `where`: `func "main" project("kueue")` holds its
+tests side by side, as always.
+
+**The filter ends at the first word that is not a test.** Relationship
+words, labels, `forced` and braces stand outside it and belong to the
+statement:
+
+```askl
+#x where func calls { }           /* what the functions among x call */
+@y #x where project("linux") { }  /* labelled, and with a scope */
+```
+
+A test after that point, or a second `where`, is refused: a statement has
+one filter, and the error gathers the tests into it
+(`#x where func where "e"` → `#x where func "e"`).
+
+**`union` joins sources**: its rows are the rows of either.
+
+```askl
+#x union #y
+search("kmalloc") union search("kzalloc")
+#x union search("TODO") { }
+```
+
+**Parentheses stand where `union` meets `where`.** A filter after a union
+filters the union as a whole, and says so with parentheses:
+
+```askl
+(#x union #y) where func     /* the functions among the rows of x or y */
+(#x where func)              /* a filtered source in parentheses is that source */
+```
+
+`#x union #y where func` is an error that prints the parenthesised form.
+
+**A match of `search` is a symbol of its own**, never a function or a type,
+so a type test on it can never hold. The function that holds a match is one
+scope away: `func has { search("abc") }`.
+
+**`quiet`** in front of a top-level statement computes it — its labels and
+its braces too — and draws nothing of it. Its labels are what it is for:
+
+```askl
+quiet @k func { "kmalloc" }; #k where project("linux")
+/* the functions that use kmalloc, drawn only where they are in linux */
+```
+
+`quiet` stands only at top level and only in front of its statement. What a
+drawn statement selects is drawn, whoever else selected it.
+
+**`and`, `or` and `not` join tests, never sources**, and a test beside a
+source takes `where`. Each mistake is an error that prints the form to
+write:
+
+| Wrong | The error says |
+|---|---|
+| `#x func` | ``a test beside a source takes `where`: write `#x where func` `` |
+| `#x #y` | ``two sources side by side, `#x` and `#y`: join them with `union`: `#x union #y` `` |
+| `search("a") or search("b")` | ``` `or` joins tests, and `search("a")`, `search("b")` are sources: write `search("a") union search("b")` ``` |
+| `#x or "c"` | ``` `or` joins tests, and `#x` is a source: label the test (`@c "c"`) and write `#x union #c` ``` |
+| `#x and func` | ``` `and` joins tests, and `#x` is a source: write `#x where func` ``` |
+| `not #x` | ``` `not` takes a test, and `#x` is a source ``` |
+| `#x union #y where func` | ``` `union` and `where` meet: write `(#x union #y) where func` ``` |
+| `#x where func where "e"` | ``one filter: write `#x where func "e"` `` |
+| `search("abc") where func` | ``a match of `search("abc")` is never `func`: for the `func` holding one, write `func has { search("abc") }` `` |
+| `where func` | ``` `where` follows a source (`#x`, `search(…)`, `loc(…)`, `all`) and filters it; a statement that writes no source has no `where`: … ``` |
+| `"e" { all where func }` | ``` `all` stands at top level: … ``` |
+| `"e" { quiet "a" }` | ``` `quiet` marks a top-level statement as computed but not drawn; … ``` |
 
 ### Filters
 
@@ -336,11 +435,11 @@ own and is rejected with a hint instead of silently returning an empty result.
 > - With a name (`func("foo")`) → **Selector**: one branch of its statement, carrying its own type
 > - `any` is the member of this family that constrains no type — the same two
 >   forms apply to it (`any` filters, `any("foo")` selects)
-> - `func select` enumerates all functions (budget-bounded)
+> - `all where func` enumerates all functions (budget-bounded)
 >
 > The old `filter="true"/"false"` argument was a manual query-plan toggle and has
 > been **removed** (queries using it fail to parse with a migration hint): the
-> engine now plans execution from measured cardinality. Use `select` where you
+> engine now plans execution from measured cardinality. Use `all where …` where you
 > wrote `filter="false"`; for namespace scoping (`mod("x", filter="true") "name"`)
 > use composition (`mod("x") has { "name" }`) or `filter("compound_name", "x")`.
 
@@ -364,7 +463,8 @@ own and is rejected with a hint instead of silently returning an empty result.
 
 > **Weakness is inferred, not written.** There is no weak marker: bare
 > `{ }` scopes and commands with only filters are non-constraining
-> *echoes* by default, and `select` is what makes a command constraining.
+> *echoes* by default, and `all` (inside braces, `select`) is what makes a
+> command constraining.
 > The exception is a bridge: a non-constraining command between two
 > constraining parts of a statement constrains, so `func { "a" ; "b" }`
 > finds functions calling both. See
@@ -393,8 +493,9 @@ statement; newlines are allowed inside parentheses.
 type selectors (bare or named), `project(...)`, `package(...)`,
 `filter(...)`, `ignore(...)`. Everything else is rejected with a hint:
 traversal modes (`unnest`, `nested`), `inherit(...)` and labels are not
-predicates; `search(...)`, `loc(...)` and layer literals are not a single
-predicate query; bare `any` and `select` constrain nothing; `forced` is a
+predicates; `search(...)`, `loc(...)`, layer literals, label uses and `all`
+are [sources](#sources), joined with `union` and filtered with `where`; bare
+`any` and `select` constrain nothing; `forced` is a
 word of its statement, written beside the expression (`forced "a" or "b"`).
 Inside an expression a verb contributes only its predicate — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
@@ -441,7 +542,7 @@ Type selectors target specific symbol types. As explained above, they act as **s
 |--------|------|----------|
 | `func("name")` | Selector | Queries functions matching "name" |
 | `func` | Filter | Constrains to functions; derives from its neighbours |
-| `func select` | Selector | Enumerates ALL functions (budget-bounded) |
+| `all where func` | Source | Enumerates ALL functions (budget-bounded) |
 
 **Why this default?** A bare type predicate denotes a huge set; on its own it is
 a constraint, not a selection. The engine decides *how* each statement is
@@ -455,7 +556,7 @@ Selects function symbols.
 ```askl
 func("handler")         /* Functions matching "handler" */
 func("http.Handler")    /* Functions matching both "http" and "Handler" */
-func select             /* All functions (budget-bounded) */
+all where func          /* All functions (budget-bounded) */
 file("/main.go") { func }  /* Functions in main.go (filter mode) */
 ```
 
@@ -466,7 +567,7 @@ Selects type symbols (structs, interfaces, type declarations).
 ```askl
 type("Request")          /* Types matching "Request" */
 type("http.Request")     /* Types matching both "http" and "Request" */
-type select              /* All types (budget-bounded) */
+all where type           /* All types (budget-bounded) */
 mod("net/http") { type }  /* Types in module (filter mode) */
 type("Request") { type }  /* Types referenced by Request */
 ```
@@ -479,7 +580,7 @@ Selects data symbols (package-level variables and constants).
 ```askl
 data("Debug")            /* Data symbols matching "Debug" */
 data("config.Debug")     /* Data symbols matching both "config" and "Debug" */
-data select              /* All data symbols (budget-bounded) */
+all where data           /* All data symbols (budget-bounded) */
 mod("config") { data }   /* Data symbols in module (filter mode) */
 ```
 
@@ -490,7 +591,7 @@ Selects macro symbols (C/C++ preprocessor `#define` directives). The calls writt
 
 ```askl
 macro("LOG")              /* Macros matching "LOG" */
-macro select              /* All macros (budget-bounded) */
+all where macro           /* All macros (budget-bounded) */
 func("main") { macro }   /* Macros referenced by main */
 macro("LOG") { func }    /* Functions called inside LOG's body */
 macro("DEFINE_MUTEX") { data }   /* The variables its invocations declared */
@@ -526,7 +627,7 @@ Selects module/package symbols. A bare scope under it accepts either edge kind, 
 ```askl
 mod("util")              /* Modules matching "util" */
 mod("k8s.io/api")        /* Modules matching the pattern */
-mod select               /* All modules (budget-bounded) */
+all where mod            /* All modules (budget-bounded) */
 mod("pkg") { func }      /* Functions in module (no has needed) */
 ```
 
@@ -538,7 +639,7 @@ Selects file symbols.
 ```askl
 file("main.go")          /* Files whose last component is "main_go" (leaf match) */
 file("/src/main.go")     /* Exact path match */
-file select              /* All files (budget-bounded) */
+all where file           /* All files (budget-bounded) */
 dir("/src") { file }     /* Files in /src directory */
 ```
 
@@ -550,7 +651,7 @@ Selects directory symbols.
 ```askl
 dir("cmd")               /* Directories named "cmd" (leaf match) */
 dir("/src")              /* Exact path match for /src */
-dir select               /* All directories (budget-bounded) */
+all where dir            /* All directories (budget-bounded) */
 dir("/") { file }        /* Files in root directory (no has needed) */
 dir("/") {}              /* Everything under the root directory */
 ```
@@ -1085,7 +1186,7 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 
 > **Note:** bare `any` denotes the whole index, so — like bare `func` — it is a
 > constraint rather than a reason for a statement to exist: `any` on its own is
-> rejected by the [anchor rule](/docs/design/planning/#anchors). Use `any select`
+> rejected by the [anchor rule](/docs/design/planning/#anchors). Use `all`
 > to enumerate.
 
 ### Carrying a word into nested scopes: `inherit` {#inherit}
@@ -1139,21 +1240,36 @@ belong to the one statement they are written on.
 
 ## Generic Verbs
 
-### select (Binding Enumeration)
+### all (The Whole Index) {#all}
 
-`select` takes no arguments. It makes the statement **binding** — "I want
+`all` takes no arguments. It is the [source](#sources) that holds the whole
+index, and `where` filters it. It makes its statement **binding** — "I want
 instances from this" — which does three things at once: it anchors the
 component (so the anchor rule is satisfied), it makes its own command
 constraining in composition (never a weak echo), and it enumerates
-everything the command's filters allow, bounded by the result budget with
-a truncation warning.
+everything the filter after `where` allows, bounded by the result budget
+with a truncation warning.
 
 ```askl
-select                       /* Everything visible, budget-bounded */
-func select                  /* All functions, budget-bounded */
-project("linux") select      /* Everything in project linux, budget-bounded */
-select filter("compound_name", "test")  /* Everything under namespace test */
+all                                       /* Everything visible, budget-bounded */
+all where func                            /* All functions, budget-bounded */
+all where project("linux")                /* Everything in project linux, budget-bounded */
+all where filter("compound_name", "test") /* Everything under namespace test */
 ```
+
+`all` stands at top level only. A statement in braces already starts from
+what its parent relates to, so it writes its tests alone:
+
+```text
+`all` stands at top level: a statement in braces already starts from what its parent relates to, so write its tests alone (`{ func }`)
+```
+
+### select (Binding, Inside Braces)
+
+Inside braces the same word is spelled `select`: it makes the statement it
+is written on binding and constraining, and enumerates what that statement's
+filters allow, budget-bounded, as in `"foo" { filter("type", "dir") select }`.
+At top level the form is [`all where …`](#all).
 
 ### Name selection (quoted strings)
 
@@ -1185,7 +1301,7 @@ A generic filter verb supporting multiple filter kinds.
 
 ```askl
 filter("type", "func") "main"       /* Constrain a name search to functions */
-filter("type", "func") select        /* All functions (type filter + select) */
+all where filter("type", "func")    /* All functions (type filter after where) */
 filter("compound_name", "main")     /* Namespace/compound-name anchor */
 filter("exact_name", "/src/main.go") /* Exact-name anchor */
 ```
@@ -1386,7 +1502,7 @@ search(query, case="smart", whole_word=false, limit=500)
 **Composition examples:**
 
 ```askl
-project("kubernetes") search("mana_ib_reg_user")
+search("mana_ib_reg_user") where project("kubernetes")
     /* Search only inside the kubernetes project */
 
 search("HandleFunc", case="sensitive")
@@ -1395,9 +1511,11 @@ search("HandleFunc", case="sensitive")
 search("open", whole_word=true) {}
     /* For every occurrence of the word "open", pull its children (via has/refs) */
 
-project("linux")
-search("EXPORT_SYMBOL", whole_word=true, limit=2000)
+search("EXPORT_SYMBOL", whole_word=true, limit=2000) where project("linux")
     /* Higher limit for a common macro */
+
+search("kmalloc") union search("kzalloc")
+    /* Either literal: search is literal, so join two searches with union */
 ```
 
 See **[search()](/docs/design/search)** for the full architecture — the four SQL variants, the pg_trgm / tsvector pipeline, the byte-offset PL/pgSQL helper, and the correctness invariant across filter compositions. The results `search()` produces live on a per-query **ephemeral layer**; see **[Layers](/docs/design/layers)** for that data model and **[Caching](/docs/design/caching)** for how repeat and composed queries are kept cheap.
@@ -1494,6 +1612,16 @@ label("handlers") "handler" {}
 ```
 
 The `#` prefix is shorthand for `use("...")`.
+
+A label use is a [source](#sources): filter it with `where` and join it with
+`union`.
+
+```askl
+@handlers "handler" {}
+@workers "worker" {}
+#handlers where project("backend") { }   /* the handlers in backend, and what they call */
+#handlers union #workers                 /* the rows of either label */
+```
 
 **Drawn to a label:**
 
@@ -1728,7 +1856,7 @@ overflows its budget, the response's `truncated` flag is set and the kept
 symbols are chosen deterministically (by file path, offset, and id).
 
 The verbs documented as *budget-bounded* elsewhere on this page —
-`select` and bare enumerations — read no more than a multiple of this
+`all` and bare enumerations — read no more than a multiple of this
 budget and are then capped to it. `search` is bounded by its own
 per-project `limit=` instead; its matches meet the per-command symbol cap
 only when the response is assembled.
@@ -1817,6 +1945,12 @@ func                /* Constraint only: which functions? */
 project("linux")    /* Constraint only: everything in linux is not a selection */
 func { file }       /* A whole component of constraints */
 "a"; func           /* Second component has no anchor (per-component rule) */
+```
+
+The hint lists the anchors and ends with the explicit enumeration:
+
+```text
+this component selects nothing: no statement in it has a selecting predicate.  Add an anchor — a name ("foo", g"pat*", func("foo")), a name filter, search(...), loc(...) — or start from `all where …` for an explicit budget-bounded enumeration
 ```
 
 Degenerate structure without any constraints (`{{{{}}}}`) is *legal* and

@@ -145,7 +145,7 @@ $$H(c,i) \;=\; \mathcal{H}\bigl(\, \mathrm{dom}(i) \,\Vert\, \mathrm{inputs}(i) 
 
 ## 4. Combining verbs: the command hash {#command-hash}
 
-A command may carry several content verbs (`search("a") search("b")`),
+A command may carry several content verbs (`search("a") union search("b")`),
 all contributing to one node group. They are required to be **mutually
 independent** — each is a self-contained populate, none reads another's
 output, results combine by plain union. This is a keying requirement: no
@@ -160,7 +160,7 @@ order**:
 $$H(c) \;=\; \mathcal{H}\bigl(\, \mathrm{dom}_{\mathrm{composite}} \,\Vert\, H(c,1) \,\Vert\, \dots \,\Vert\, H(c,n) \,\bigr)$$
 
 Each part is a fixed 32 bytes, so the concatenation needs no delimiters.
-Source order does mean `search("a") search("b")` and its reverse key
+Source order does mean `search("a") union search("b")` and its reverse key
 different layers despite denoting the same union — harmless for correctness
 (key soundness only needs same-key \(\Rightarrow\) same-content), at worst
 one redundant materialisation.

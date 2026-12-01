@@ -141,7 +141,7 @@ page that owns it.
   the unit of the anchor rule and of bindness.
 - **anchor** — a verb that can produce instances on its own: a name
   pattern, a name filter, `search(...)`, `loc(...)`, a layer literal, or
-  `select`. Every other verb narrows what an anchor produced, so a
+  `all` (`select` inside braces). Every other verb narrows what an anchor produced, so a
   binding component without one has nothing to narrow and is rejected
   before the query runs
   ([semantics §9.2](/docs/design/semantics/#bindness)).
