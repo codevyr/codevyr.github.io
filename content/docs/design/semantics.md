@@ -11,7 +11,7 @@ predicate and one function: reads evaluate a predicate \(P(c)\), cache
 keys hash a filter predicate \(F_c\), and the
 [partition](/docs/design/shards) splits a content map \(f_c\) across
 layer slices. A command has no such thing to begin with. It is a *bag
-of verbs* — `search("foo") project("linux") func` — and each verb
+of verbs* — `search("foo") where project("linux")` — and each verb
 contributes something different, or several things at once. Building
 those single objects out of the bag is the first half of this page.
 
@@ -68,7 +68,7 @@ $$c \;=\; \langle v_1 \rangle \,\triangleright\, \langle v_2 \rangle \,\triangle
 behaviours: **override** — a verb replaces one with the same tag that was
 *carried* into the statement (a child's `project("b")` under a parent's
 `project("a")`; a later preamble's term over an earlier one's), or
-**accumulate** — both survive (`search("a") search("b")`, or filters of
+**accumulate** — both survive (`search("a") union search("b")`, or filters of
 different kinds). Within one statement two terms of one kind — name, type,
 project, package, relationship — are refused (`project("a") project("b")`
 is an error that offers `or` and `and`), so override never happens between a
@@ -135,7 +135,7 @@ different letter than the folded verbs \(v_i\)):
 $$U_c \;=\; u_1 \cup \dots \cup u_n \qquad U_c(A) \;=\; u_1(A) \cup \dots \cup u_n(A)$$
 
 Applied to a slice \(A\), \(U_c(A)\) is every row any of the command's
-populates writes for \(A\) — for `search("foo") search("bar")`, all
+populates writes for \(A\) — for `search("foo") union search("bar")`, all
 matches of `foo` in \(A\)'s text plus all matches of `bar`, unfiltered.
 A command with no content verb is the case \(n = 0\), where the union has
 no terms and \(U_c\) is the constant \(\emptyset\) — the unit of union,
@@ -197,8 +197,8 @@ and why it is the whole caching story, is the
 \(F_c\) is not everything a command asserts about a row. A **selector
 branch** — a name pattern, a `search` match, a `loc` position — is not
 a filter narrowing a set that already exists but an alternative way in,
-and a command may carry several: in `search("open") "close"` the two
-selectors are OR-ed, so the command matches either (two names are one
+and a command may carry several: in `search("open") union search("close")`
+the two selectors are OR-ed, so the command matches either (two names are one
 name expression, `func("open") or "close"`, one branch). Conjoining branches
 would be wrong. A command's own **predicate** is therefore its filters
 conjoined with the *disjunction* of its branches,
@@ -427,16 +427,16 @@ pattern, and there are none. And a candidate **sandwiched between a
 strong parent and a strong child is strong**. In
 
 ```askl
-select func {{ "b" }}
+all where func {{ "b" }}
 ```
 
-the outer command is strong (`select`), the leaf `"b"` is strong, so the bare
+the outer command is strong (`all`), the leaf `"b"` is strong, so the bare
 middle scope — a candidate — has a route to each and constrains: only
 callers of `"b"` that the outer level also relates to survive. Drop the
-`select` and the outer command is a bare type selector: `"b"` is the only
+`all where` and the outer command is a bare type selector: `"b"` is the only
 constraining substatement left, nothing has two to bridge, and the same
 query becomes an echo that shows *every* caller. Give the outer command a
-name instead of `select` and it is strong again, by either route.
+name instead of `all where` and it is strong again, by either route.
 
 Labels make the graph more than a tree. In
 `func { "a" { @c } ; "b" { #c } }` — an `a` and a `b` that call the same
@@ -468,23 +468,24 @@ satisfiability check it is not subject to.
 An **anchor** is a verb that can produce instances on its own: a name
 pattern, a name filter (`filter("exact_name", …)`,
 `filter("compound_name", …)`), `search(...)`, `loc(...)`, a layer
-literal, or `select`. Everything else — bare type selectors,
+literal, or `all` (`select` inside braces). Everything else — bare type selectors,
 `project(...)`, `preamble` — is a pure constraint, whose denotation is
 the whole index and which therefore only ever narrows what an anchor
 produced. A component of pure constraints denotes nothing worth
 materialising, which is why it is rejected rather than answered.
 
-### 9.3. `select` bridges the two levels {#select-bridges}
+### 9.3. `all` bridges the two levels {#select-bridges}
 
-`select` is the user-visible verb for both properties, named for the outcome:
+`all` — spelled `select` inside braces — is the user-visible verb for both
+properties:
 
 - at the **component** level it declares the component binding — and since it carries
-  an always-true anchor, a `select`-bearing component is always satisfiable
-  (an unanchored command with `select` enumerates everything its filters
-  allow, bounded by the result budget);
+  an always-true anchor, an `all`-bearing component is always satisfiable
+  (`all where …` enumerates everything its filter allows, bounded by the
+  result budget);
 - at its **command** it implies strength — wanting instances *here* means
-  this command's selection participates in the composition, so a
-  `select`-carrying command is never a weakness candidate.
+  this command's selection participates in the composition, so an
+  `all`-carrying command is never a weakness candidate.
 
 Weakness otherwise keeps its defaults, and one invariant links the two
 levels: **an anchored command is never weak**. Every anchor either is a
