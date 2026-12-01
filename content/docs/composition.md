@@ -97,12 +97,16 @@ mod("api") has { "Encode" ; "Decode" }
 /* modules containing BOTH Encode and Decode */
 ```
 
-Writing the two selectors in a **single** statement disjoins them instead:
+Joining the two names with `or` in a **single** statement disjoins them
+instead:
 
 ```askl
-mod("api") has { "Encode" "Decode" }
+mod("api") has { "Encode" or "Decode" }
 /* modules containing EITHER Encode or Decode */
 ```
+
+(Two names side by side, `{ "Encode" "Decode" }`, are an error: a statement
+holds one expression of each kind, and the error offers `or` and `and`.)
 
 The conjunction is genuine, so a sibling that matches nothing removes the
 parent: `mod("api") has { "Encode" ; "Typo" }` returns nothing.

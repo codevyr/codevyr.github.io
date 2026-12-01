@@ -64,16 +64,20 @@ for the fold step:
 
 $$c \;=\; \langle v_1 \rangle \,\triangleright\, \langle v_2 \rangle \,\triangleright\, \dots \,\triangleright\, \langle v_m \rangle$$
 
-\(\triangleright\) merges per verb *tag*, and today each tag hardcodes
-one of two behaviours: **override** — a later verb replaces an earlier
-one with the same tag (`project("a") project("b")` keeps only `"b"`;
-`select`, `project`, and the type-kind filters behave this way) — or
+\(\triangleright\) merges per verb *tag*, and each tag hardcodes one of two
+behaviours: **override** — a verb replaces one with the same tag that was
+*carried* into the statement (a child's `project("b")` under a parent's
+`project("a")`; a later preamble's term over an earlier one's), or
 **accumulate** — both survive (`search("a") search("b")`, or filters of
-different kinds). This is the algebra of record update (Z notation's
+different kinds). Within one statement two terms of one kind — name, type,
+project, package, relationship — are refused (`project("a") project("b")`
+is an error that offers `or` and `and`), so override never happens between a
+statement's own terms. This is the algebra of record update (Z notation's
 function override): **associative**, so the fold needs no parentheses,
 but **not commutative**, since override gives the later verb
-precedence. Source order is semantics — which is why \(H(c)\) also
-hashes per-verb inputs in source order
+precedence — between what is carried and what is written, and between
+preambles; a statement's own terms commute, since no two of them are of
+one kind. \(H(c)\) hashes per-verb inputs in source order
 ([layer-keys §4](/docs/design/layer-keys/#command-hash)). The adopted
 [filter-expressions design](/docs/design/filter-expressions) codifies
 this per-tag table into a single law — a record of per-dimension
@@ -193,8 +197,9 @@ and why it is the whole caching story, is the
 \(F_c\) is not everything a command asserts about a row. A **selector
 branch** — a name pattern, a `search` match, a `loc` position — is not
 a filter narrowing a set that already exists but an alternative way in,
-and a command may carry several: in `func("open") "close"` the two
-selectors are OR-ed, so the command matches either. Conjoining branches
+and a command may carry several: in `search("open") "close"` the two
+selectors are OR-ed, so the command matches either (two names are one
+name expression, `func("open") or "close"`, one branch). Conjoining branches
 would be wrong. A command's own **predicate** is therefore its filters
 conjoined with the *disjunction* of its branches,
 
@@ -253,8 +258,8 @@ $$N_c \;=\; \Bigl\{\, x \in D(c) \;:\; \forall\, n \in \mathrm{Cons}(c).\;\; \ex
 Sibling children therefore **conjoin**: `func { "a" ; "b" }` keeps the
 functions that call `"a"` *and* `"b"`, and a child that selects nothing
 empties its parent, which is what a false conjunct does. Disjunction is
-written inside a *single* command instead — in `func { "a" "b" }` the one
-child carries two selector branches (§6), and branches disjoin. So the
+written inside a *single* command instead — in `func { "a" or "b" }` the
+one child's name expression is a disjunction (§6). So the
 two spellings are two different operators, and the `;` that conjoins does
 so only inside a scope: between top-level statements `;` separates whole
 answers, which are unioned into the query's result

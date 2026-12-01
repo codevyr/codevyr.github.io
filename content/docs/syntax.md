@@ -51,8 +51,13 @@ separates *sibling* children, and those **conjoin**. See
 Without newlines or semicolons, verbs on the same line belong to the same statement:
 
 ```askl
-"foo" "bar"     /* Single statement with two selector verbs */
+func "foo"      /* Single statement: a type and a name, both hold */
 ```
+
+A statement holds one expression of each kind, so two names on one line are
+an error, not two statements: write `"foo" or "bar"` for either, or
+`"foo"; "bar"` for two statements (see
+[One expression per kind](#one-expression-per-kind)).
 
 A scope `{` must be on the **same line** as its verb to attach:
 
@@ -251,18 +256,52 @@ Verbs in Askl fall into three categories:
 | `search("text")` | Full-text search: create a symbol per byte-range match of `text` in indexed source content |
 | `select` | Make the statement **binding**: enumerate everything the statement's filters allow (budget-bounded), and keep the statement constraining in composition |
 
-Multiple selectors in a statement are **OR-ed** — the statement selects the union of
-their matches, constrained by the statement's filters. A named type selector
-carries its own type, so `func("open") data("fops")` is the function and the
-variable. A bare type word filters every selector beside it (`func "open"
-"close"`), which is why two type words side by side — `macro func`, `data
-func("open")` — are an error: write `macro or func`. Inside a scope that is exactly
-the contrast with `;`: `X { A B }` is one child whose selectors disjoin, `X { A ; B }`
-two children that conjoin
+### One expression per kind {#one-expression-per-kind}
+
+**A statement holds at most one expression of each kind.** The kinds are
+name, type, project, package and relationship. Expressions of different kinds
+written side by side all hold, in any order: `func "main"` and `"main" func`
+are the same, and so are `project("kueue") func("main")` and `func("main")
+project("kueue")`. A typed selector is the type and the name together:
+`func("open")` is `func "open"`.
+
+Two expressions of the same kind side by side are an error, and the error
+prints both ways to join them:
+
+| Wrong | Write |
+|---|---|
+| `"open" "close"` | `"open" or "close"` (either), or `"open" and "close"` (both) |
+| `"main" not "len"` | `"main" and not "len"` |
+| `macro func` | `macro or func` |
+| `func("open") data("fops")` | `func("open") or data("fops")` |
+| `project("a") project("b")` | `project("a") or project("b")` |
+| `has refs` | `has or refs` |
+
+```text
+two name expressions side by side, `"open"` and `"close"`: a statement holds
+one expression of each kind. Join them with `and` (all hold) or with `or`
+(any holds): `"open" and "close"`, or `"open" or "close"` (`"open" and
+"close"` can never match: a symbol has one name)
+```
+
+**A combination that can never match is an error** that gives the `or` to
+write: `"a" and "b"` (a symbol has one name), `func and data` (one type),
+`project("a") and project("b")` (one project), `package("a/x") and
+package("b/y")` (neither lies under the other) — also when it is one part of a
+larger expression, as in `("a" and "b") or "c"`. Packages nest, so
+`package("k8s.io") and package("k8s.io/klog")` is accepted: it is klog.
+
+`or` joins expressions of any kinds: `"main" or func`, `project("a") or
+package("b")`. An `or` is a start only when each of its parts is: `"main" or
+func` is main and every function, so alone at the top it selects nothing, as
+`func` alone does; inside braces it lists what the parent relates to that is
+either.
+
+Inside a scope the contrast with `;` is `or`: `X { A or B }` is one child that
+matches either, `X { A ; B }` two children that conjoin
 ([Sibling Statements in a Scope](/docs/syntax/#sibling-statements-in-a-scope)).
-The disjunction can also be written explicitly — `"open" or "close"` — which
-additionally merges the operands into ONE branch with a single no-match
-warning; see [Boolean Operators](#boolean-operators).
+`"open" or "close"` is ONE branch with a single no-match warning; see
+[Boolean Operators](#boolean-operators).
 
 Every query group — a *component*: one or more top-level statements with
 their nested scopes, joined by label references — must contain at least one
@@ -341,13 +380,13 @@ func or method { "foo" }                 /* foo, of either type */
 project("a") or project("b") { "bar" }   /* bar in either project */
 "open" or "close"                        /* one branch: either name */
 func and not g"test_*"                   /* functions except test_* */
-not (g"kl*" and package("k8s.io/klog")) "main"
+"main" and not (g"kl*" and package("k8s.io/klog"))
 ```
 
 **Precedence:** `not` binds tighter than `and`, which binds tighter than
 `or`; parentheses group. **Operators bind tighter than whitespace**: in
-`func or method "foo"`, the type group forms first and `"foo"` is a
-separate, juxtaposed selector. A bare newline still terminates the
+`func or method "foo"`, the type group forms first and `"foo"` is a name
+expression beside it. A bare newline still terminates the
 statement; newlines are allowed inside parentheses.
 
 **What may appear in an expression.** Predicate verbs only: name patterns,
@@ -368,20 +407,21 @@ or has` is an error that says to write them side by side. See
 
 **Three rules keep expressions predictable:**
 
-- Per `or`, operands are either all anchors or all filters.  An
-  all-anchor group is ONE branch: one query and one no-match warning for
-  the whole disjunction — `"a" or "b"` says *either is fine*, while
-  juxtaposed `"a" "b"` keeps a warning per name (*each should exist*).
-- An expression without an anchor must constrain a single dimension
-  (type, project, package, or one filter kind).  Filters of different
-  dimensions conjoin by juxtaposition; for a cross-dimension disjunction,
-  split into sibling statements.
+- An expression takes every kind its parts are, and its statement holds
+  no other expression of those kinds ([One expression per
+  kind](#one-expression-per-kind)): `("main" or func) data` is two type
+  expressions, written `("main" or func) and data`.
+- An `or` of names is ONE branch: one query and one no-match warning for
+  the whole disjunction — `"a" or "b"` says *either is fine*.  An `or` is a
+  start only when each part is (`"main" or func` is not).
 - A filter group inherits into `{ }` scopes **as a unit**, when each of
   its positive members would on its own: `project("a") or project("b")`
   does, `func or method` does not, because a type word stays in its
-  statement.  A child statement writing the same dimension replaces an
-  inherited group wholesale.  Exclusions (`not ...`) accumulate instead —
-  they narrow, like `ignore`, and inherit unconditionally.
+  statement.  A child statement's own term of the same kind replaces an
+  inherited group wholesale.  An exclusion that is all a statement writes
+  (`not "x"`) accumulates instead — it narrows, like `ignore`, and inherits
+  unconditionally; beside a name it is joined with `and` (`"main" and not
+  "x"`) and stays on its statement.
 
 > **Footgun:** `func ("foo")` — with a space — is still an argument list,
 > not `func` AND a grouped name: a `(` after a verb name binds as
@@ -723,10 +763,12 @@ side. They never mix inside one expression:
 
 **A statement says its relationship once.** Two relationship expressions in
 one statement — next to each other or apart — are an error, as two type words
-are:
+are ([One expression per kind](#one-expression-per-kind)):
 
 ```
-join relationship words with `or`: `has or refs`
+two relationship expressions side by side, `has` and `refs`: a statement
+holds one expression of each kind. Join them with `and` (all hold) or with
+`or` (any holds): `has and refs`, or `has or refs`
 ```
 
 **`and` and `not` are not supported yet.** A pair of symbols can have several
@@ -1167,7 +1209,7 @@ ignore("builtin") ignore("fmt") "process" {}  /* Multiple ignores */
 `ignore` and `not` coincide on simple names but are not aliases: `not "x"`
 negates the leaf name only, while `ignore("x")` excludes any symbol whose
 path carries the label `x` — `"foo.bar" ignore("foo")` is empty,
-`"foo.bar" not "foo"` keeps it. A plain string stays literal inside
+`"foo.bar" and not "foo"` keeps it. A plain string stays literal inside
 `ignore`, so a wildcard needs a glob: `ignore(g"kl*", package="k8s.io/klog")`
 is `not (g"kl*" and package("k8s.io/klog"))` — see
 [Boolean Operators](#boolean-operators). Like all exclusions, ignores
@@ -1272,10 +1314,10 @@ preamble ignore("test")                /* both apply from here on */
 "main"
 ```
 
-Writing the same dimension twice **replaces** it, following the usual
-[slot rules](#filters) — a later `project(...)` wins over an earlier one. A
-trailing preamble with no statement after it configures nothing, and is
-harmless.
+A later preamble's term **replaces** an earlier preamble's of the same kind —
+`preamble project("a"); preamble project("b")` looks in `b`; one preamble
+holds one expression of each kind, like any statement. A trailing preamble
+with no statement after it configures nothing, and is harmless.
 
 ### project (Project Filter)
 
@@ -1312,7 +1354,7 @@ Keeps only symbols strictly under a package path — the positive form of
 
 ```askl
 package("k8s.io/klog") "main" {}          /* main, under k8s.io/klog only */
-not (g"kl*" and package("k8s.io/klog")) "main" {}
+"main" and not (g"kl*" and package("k8s.io/klog")) {}
 ```
 
 ### search (Full-text Content Search)
@@ -1632,11 +1674,11 @@ func("handler") { "validate" ; "log" }
 /* handlers that call BOTH validate and log */
 ```
 
-Two selectors written in **one** statement disjoin instead — that is the whole
-difference between the two spellings:
+One child whose names are joined with `or` disjoins instead — that is the
+whole difference between the two spellings:
 
 ```askl
-func("handler") { "validate" "log" }
+func("handler") { "validate" or "log" }
 /* handlers that call EITHER validate or log */
 ```
 

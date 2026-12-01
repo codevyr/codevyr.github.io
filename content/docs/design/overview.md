@@ -113,11 +113,13 @@ page that owns it.
   each of them, so `func { "a" ; "b" }` keeps the callers of both, and an
   empty child empties the parent
   ([semantics §7](/docs/design/semantics/#selections)). Disjunction is
-  spelled inside one command: `func { "a" "b" }` is a single child with
-  two selector branches. At top level, `;` separates statements.
-- **command** — the verb bag of one substatement, assembled by folding
-  its verbs in source order; a later verb may override an earlier
-  same-tagged one ([Queries and their Meaning](/docs/design/semantics)).
+  spelled inside one command: `func { "a" or "b" }` is a single child
+  whose name expression is a disjunction. At top level, `;` separates
+  statements.
+- **command** — the verb bag of one substatement: at most one expression
+  of each kind (name, type, project, package, relationship), plus what
+  its block carries, which its own term of a kind replaces
+  ([Queries and their Meaning](/docs/design/semantics)).
   Filters, predicates, and cache hashes are per-command.
 - **verb** — the generic execution unit inside a command: `search(...)`,
   `project(...)`, `func(...)`. What a verb contributes varies — a
