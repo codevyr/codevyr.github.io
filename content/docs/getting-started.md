@@ -184,11 +184,12 @@ A: Read the warning: when the name exists under another type it offers the
 spelling that finds it (`Did you mean: file("main.c")?`). Otherwise check
 that the parent really refers to the child
 
-**Q: My query errors with "selects nothing … add an anchor"**
+**Q: My query errors with "starts from nothing definite"**
 A: A query made only of constraints (`func`, `project(...)`) cannot select
-anything by itself. Add a name (`"main"`) or a `search(...)`, or start from
-`all where …` (`all where func`) to explicitly enumerate everything the
-constraints allow (budget-bounded)
+anything by itself. Add a name (`"main"`) or a `search(...)`, or take one of
+the two forms the error offers: `all where func { some data }` keeps the
+functions whose braces find something, `all where func { data }` lists every
+function with what its braces find (budget-bounded)
 
 **Q: Function names don't match**
 A: Remember matching is exact - check spelling and case

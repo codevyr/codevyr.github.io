@@ -142,8 +142,8 @@ page that owns it.
   the unit of the anchor rule and of bindness.
 - **anchor** — a verb that can produce instances on its own: a name
   pattern, a name filter, `search(...)`, `loc(...)`, a layer literal, or
-  `all` (`select` inside braces). Every other verb narrows what an anchor produced, so a
-  binding component without one has nothing to narrow and is rejected
+  `all` (top level only). Every other verb narrows what an anchor produced, so a
+  top-level statement without one has nothing to narrow and is rejected
   before the query runs
   ([semantics §9.2](/docs/design/semantics/#bindness)).
 - **weakness** — whether a command's selection constrains its
@@ -152,7 +152,8 @@ page that owns it.
   matches ([semantics §9.1](/docs/design/semantics/#weakness)). A
   non-constraining substatement that bridges two constraining ones — two
   routes to them sharing nothing but itself — is strong, so each statement
-  has one strong component. An anchored command is always strong
+  has one strong component; `some` makes a substatement strong whatever it
+  names. An anchored command is always strong
   ([semantics §9.3](/docs/design/semantics/#select-bridges)).
 - **bindness** — whether a *component* demands instances at all. A
   binding component wants results and must be satisfiable; a

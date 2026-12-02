@@ -367,6 +367,14 @@ The graph these kinds induce, and the order it is walked in, belong to
 Two related but distinct properties govern how substatements participate in a
 query, at two different levels.
 
+The language states the first as one rule (decision 7; the user-facing page
+is [Conditions and listings](/docs/syntax/#conditions-and-listings)): **a
+statement is a condition (strong, in the core) when it names a start -- a
+name, a glob, a source -- or is written with `some`, or lies between two
+statements that do; any other statement is a listing (weak).** The engine
+asks that rule in one place (`askld/src/statement/condition.rs`); this
+section says what it means for the composition.
+
 ### 9.1. Weakness (command-level, compositional) {#weakness}
 
 **Weakness answers: does this command's selection constrain its neighbours?**
@@ -393,13 +401,17 @@ same thing whichever side of the braces it is written on, so
 `X { data }` and `data { X }` both leave `X`
 standing when the weak half matches nothing.
 
-A substatement is a *weakness candidate* when its command is
-**non-constraining**: every selector is a unit verb or a bare (nameless)
-type selector, **and** no verb of any kind constrains a name. A name is a
-name wherever it is written — an expression of names, `"x" or "y"`, pins
-a set as tightly as `"x"` does, and makes its command constraining even
-though it is a filter. Type predicates stay structural, so bare `func` and
-`func or data` both leave a command a candidate.
+A substatement is a *weakness candidate* when it **starts nothing**: no
+word of it names a start (a name, a glob, or a source: a label use,
+`search(...)`, `loc(...)`, a layer literal), and it is not written with
+`some`. A name is a name wherever it is written — an expression of names,
+`"x" or "y"`, pins a set as tightly as `"x"` does, and makes its command
+constraining even though it is a filter; an `or` names a start only when
+every part does. Type predicates stay structural, so bare `func` and `func
+or data` both leave a command a candidate. `some` makes a statement
+constraining without naming anything: `"vfs_read" { some func }` keeps
+vfs_read only if it relates to a function, and the functions are still
+derived from vfs_read's rows, never enumerated.
 
 Which candidates are weak is decided per top-level statement, on its
 **query graph**: a vertex per substatement, an undirected edge per scope
@@ -454,10 +466,12 @@ A **component** is one or more statements connected by label
 references — the unit at which a query is asked whether it wants
 anything. A binding component wants results; a non-binding one is
 structure or directive. `context project("ucx")` is non-binding — it
-configures the query. `{{}}` is non-binding structure. Non-binding
-components are silently empty; binding ones must be *satisfiable*:
-each needs at least one **anchor**, otherwise the query is rejected
-with a hint.
+configures the query. Every top-level statement is binding: since unit
+L4 a top-level statement that starts from nothing definite is refused,
+`{{}}` included (it used to be silently empty), and the refusal offers the
+statement started from every match, with `some` in front of the
+statements of its braces and without (`func { data }` →
+`all where func { some data }` or `all where func { data }`).
 
 A `context` line is non-binding *by construction*, not by inspection: its
 words are installed on its block, and it keeps none of its own — not even
@@ -469,7 +483,7 @@ satisfiability check it is not subject to.
 
 An **anchor** is a verb that can produce instances on its own: a name
 pattern, `search(...)`, `loc(...)`, a layer
-literal, or `all` (`select` inside braces). Everything else — bare type selectors,
+literal, or `all` (top level only). Everything else — bare type selectors,
 `project(...)`, a `context` line — is a pure constraint, whose denotation is
 the whole index and which therefore only ever narrows what an anchor
 produced. A component of pure constraints denotes nothing worth
@@ -477,8 +491,10 @@ materialising, which is why it is rejected rather than answered.
 
 ### 9.3. `all` bridges the two levels {#select-bridges}
 
-`all` — spelled `select` inside braces — is the user-visible verb for both
-properties:
+`all` (top level only) is the user-visible verb for both properties.
+Inside braces the word that used to be spelled `select` is gone: what it
+made a condition, `some` makes a condition, and `some` anchors nothing (it
+is read from its parent's rows).  For `all`:
 
 - at the **component** level it declares the component binding — and since it carries
   an always-true anchor, an `all`-bearing component is always satisfiable
