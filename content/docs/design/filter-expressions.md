@@ -255,7 +255,9 @@ leaves out is [`hide(E)`](/docs/syntax/#hide) on a `context` line of it
 (and on a statement, `hide(E)` covers that statement alone); a hidden name
 is what the name selects, its leaf: `"foo.bar" hide("foo")` keeps
 `foo.bar`, and the label `foo` anywhere in a dotted name is
-`filter("compound_name", "foo")`.
+`filter("compound_name", "foo")`. A hiding applies before a statement
+selects anything, and [`unhide`](/docs/syntax/#unhide) shows part of it
+again for a statement or a block.
 
 **Closed-world honesty.** Negation is evaluated per dimension against
 everything indexed: `not func` matches methods — and macros, files,
