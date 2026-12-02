@@ -86,20 +86,30 @@ starts from.
 The main propagation loop:
 
 ```
-seed worklist: every statement that has_selection() after compute_roots
+for each top-level statement, in the order written (its tree):
+    for each label use in the tree:
+        its label's statement (an earlier tree, at its fixpoint) notifies it
+    seed worklist: every statement of the tree that has_selection()
 
-while worklist is not empty:
-    stmt = pop statement with smallest selection (fewest symbols first)
-    if stmt has no selection: skip (nothing to propagate)
-    for each dependent of stmt:
-        result = stmt.notify(dependent)
-        if result.changed:
-            worklist.schedule(dependent)
+    while worklist is not empty:
+        stmt = pop statement with smallest selection (fewest symbols first)
+        if stmt has no selection: skip (nothing to propagate)
+        for each dependent of stmt in the tree:
+            result = stmt.notify(dependent)
+            if result.changed:
+                worklist.schedule(dependent)
 ```
 
+**One tree at a time.** A label is used only by later top-level statements
+([label ordering](/docs/syntax/#ordering-labels-reference-earlier-statements)),
+and nothing else crosses a `;`, so each top-level statement reaches its
+fixpoint before the next starts, and a label use takes its label's final
+rows before anything else notifies it. (With one worklist over every tree
+that was a matter of which equally ready statement was taken first.)
+
 **Seeding.** Only substatements with an initial selection enter the worklist. Substatements like
-`use("label")` produce no selection in `compute_roots`, so they start outside
-the worklist. They enter only when notified by the substatements they depend on. (The filter
+`use("label")` produce no selection in `compute_roots`; they take one from
+their label first, as above. (The filter
 is not re-applied when a substatement is popped: its reads carry it.)
 
 **Priority.** Substatements are popped in order of selection size (fewest symbols first). This
@@ -168,8 +178,8 @@ The algorithm terminates because:
 label("handlers") func("Handle") {  /* A: functions named Handle, labeled "handlers" */
     "respond"                        /* B: symbols called by Handle */
 }
-use("handlers") macro {              /* C: macros that reference any "handlers" function */
-    func                             /* D: functions called by those macros */
+use("handlers") {                    /* C: the "handlers" rows */
+    func                             /* D: functions they call */
 }
 ```
 
@@ -179,12 +189,13 @@ Execution trace:
 |---|---|
 | `compute_roots` | A gets selection: `[Handle_1, Handle_2]`. B, C, D get no selection. |
 | `build_dependency_graph` | C.dependencies = `[(A, User, Necessary)]`. D.dependencies = `[(C, Child, Sufficient)]`. |
-| `run_worklist` seed | A enters worklist (has selection). B does not (no selection yet). |
-| Pop A | A notifies B (Child): B derives `[respond_1, respond_2]`. B enters worklist. |
-| | A notifies C (User, because A is labeled "handlers"): C derives `[macro_X]`. C enters worklist. |
-| Pop C (smaller) | C notifies D (Child): D derives `[init, run]`. D enters worklist. |
+| `run_worklist`, first tree, seed | A enters worklist (has selection). B does not (no selection yet). |
+| Pop A | A notifies B (Child): B derives `[respond_1, respond_2]`. B enters worklist. A does not notify C: C is in a later tree. |
 | Pop B | B notifies A (Parent): A is constrained to handles that actually call `respond`. |
-| Pop D | D notifies C (Parent): C is constrained to macros that call the selected functions. |
+| … | The first tree runs until no selection changes. |
+| second tree | A notifies C (User, because A is labeled "handlers"): C takes A's final rows. C enters worklist. |
+| Pop C | C notifies D (Child): D derives `[init, run]`. D enters worklist. |
+| Pop D | D notifies C (Parent): C is constrained to handles that call the selected functions; A is not (a label is never narrowed by its users). |
 | … | Continue until no selection changes. |
 
 Each iteration removes symbols or adds nothing. The loop exits when the worklist is empty.

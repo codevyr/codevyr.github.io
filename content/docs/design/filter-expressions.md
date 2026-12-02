@@ -214,25 +214,22 @@ materialises a normal form.
 
 ## 5. Dimension resets fall out of the cascade {#dimension-resets}
 
-`any` is already [the type verb that constrains no
-type](/docs/syntax/#any-any-symbol-type) — the same family as `func`, with the same
-two forms (`any` filters, `any("foo")` selects a name across all
-types). Under the slot cascade this needs no reset semantics at all:
-writing `any` writes an unconstrained value into the type slot, and
-**replacement does the cancelling** — an inherited `func` is undone by
-an ordinary slot write, not by a bespoke operator. What used to be a
-modifier special case is now a corollary of the general law.
+`any(type)` cancels the type a [`context` line](/docs/syntax/#context)
+holds, for the statement it is written on (and `any(project)`,
+`any(package)`, `any(relationship)` the other kinds); `any("foo")` selects
+a name across all types. (A bare `any`, which wrote an unconstrained value
+into the type slot, was removed with `filter`.) **Replacement does the
+cancelling** — a held `func` is undone by an ordinary write of the kind,
+not by a bespoke operator.
 
 The pattern generalises per dimension: any filter family may expose
 its unconstrained member — a future argument-less `project()` would
 unconstrain the project slot the same way. This is CSS per-property
 `unset`, spelled as an ordinary value.
 
-Inside compound expressions, `any` is rejected by the concreteness
-gate of §10 — it compiles to *no constraint*, which the expression
-compiler must never meet under `not` or `or` — with a span error
-pointing at the juxtaposed spelling (`any "bar"`), which means the
-same thing.
+Inside compound expressions, `any(type)` is rejected: it cancels a
+setting and compiles to *no constraint*, which the expression compiler
+must never meet under `not` or `or`.
 
 Two things the cascade deliberately cannot express: cancelling an
 accumulated exclusion (`not ...` only accumulates), and a whole-record
@@ -254,8 +251,7 @@ been removed.)
 leaves out is [`hide(E)`](/docs/syntax/#hide) on a `context` line of it
 (and on a statement, `hide(E)` covers that statement alone); a hidden name
 is what the name selects, its leaf: `"foo.bar" hide("foo")` keeps
-`foo.bar`, and the label `foo` anywhere in a dotted name is
-`filter("compound_name", "foo")`. A hiding applies before a statement
+`foo.bar`. A hiding applies before a statement
 selects anything, and [`unhide`](/docs/syntax/#unhide) shows part of it
 again for a statement or a block.
 
@@ -342,7 +338,7 @@ func and not g"test_*"                // anchored: all functions except test_*
                                       // was a builder error (anchor-free cross-
                                       // dimension filter); accepted since one
                                       // expression per kind
-any "bar"                             // bar of any type (type slot reset; other slots inherit)
+context func; "x" { any(type) "bar" } // bar of any type (the held type cancelled)
 ```
 
 ## 9. What the state of the art says {#state-of-the-art}
