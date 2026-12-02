@@ -111,8 +111,9 @@ only if a kept call site or a kept instance references it. The skeleton
 has no objects map at all — every detail row carries its own path.
 
 The `listing` cap (like the `symbols` budget) is set per command by the
-[`limits()`](/docs/syntax#limits-verb) verb, which inherits into nested
-scopes; the server flag is only the default.
+[`limits()`](/docs/syntax#limits-verb) verb, on its statement or, on a
+`context` line, for every statement of a block; the server flag is only the
+default.
 
 ## 4. The pagination channel {#pagination}
 
@@ -169,7 +170,8 @@ entirely, since a page is poor cache currency.
 `0` disables the corresponding cap. Per request, `?limit=` (symbols) and
 `?listing=` override for one response; per command, the
 [`limits(symbols=N, listing=M)`](/docs/syntax#limits-verb) verb overrides
-and inherits into nested scopes.
+them, on its statement or, on a `context` line, for every statement of a
+block.
 
 ## Where to read more {#where-to-read-more}
 

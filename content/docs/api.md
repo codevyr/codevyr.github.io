@@ -364,6 +364,7 @@ parameters override the server default. Set the env vars in
 
 `0` disables the corresponding cap. Per command, the
 [`limits(symbols=N, listing=M)`](/docs/syntax#result-limits) verb overrides
-these defaults and inherits into nested scopes. The design rationale — why
+these defaults for the statement it is written on; on a `context` line it
+holds for every statement of the line's block. The design rationale — why
 discovery caps warn while assembly caps paginate — is in
 [Bounded Results](/docs/design/bounded-results).

@@ -64,7 +64,8 @@ A statement with no relationship word is reached by any of them: `"foo" {
 `file("/main.go") { func }` finds the file's functions without `has`.
 Writing `has` or `refs` on a statement says how that statement is reached,
 and only that one: the statements nested below are back to the default
-([Relationship Inheritance](#relationship-inheritance)).
+unless a `context` line of their block says otherwise
+([A relationship for a block](#relationship-for-a-block)).
 
 ## Containers need no `has`
 
@@ -203,14 +204,16 @@ mod("amdgpu") { has func { refs "drm_dev_enter" } }
 This keeps only `amdgpu_*` functions whose bodies call `drm_dev_enter` and
 drops the two DRM-core helpers. `has` is about the statement it is written
 on and no other: leaving `refs` out gives the same answer here, because a
-function cannot contain `drm_dev_enter`, and carrying `has` inward with
-`inherit(relationship)` would ask for functions *containing* it and find none.
+function cannot contain `drm_dev_enter`, and holding `has` for the whole block
+with `context has` would ask for functions *containing* it and find none.
 
-## Relationship Inheritance
+## A relationship for a block {#relationship-for-a-block}
 
-**A relationship word says how the statement it is written on is reached;
-`inherit(relationship)` carries it** to every statement below, until a
-statement writes its own.
+**A relationship word says how the statement it is written on is reached,
+and no other; a `context` line holds one** for every statement of its block,
+at any depth, not for the statement that owns the braces. A statement that
+writes its own word is reached by it, and the statements below it by the
+line's again.
 
 ```askl
 file {
@@ -220,23 +223,25 @@ file {
 }
 
 file {
-    has inherit(relationship) "foo" {   /* the file contains foo */
-        "bar"                           /* still HAS: foo contains bar */
+    has "foo" {        /* the file contains foo */
+        context has
+        "bar"          /* HAS: foo contains bar */
     }
 }
 
 file {
-    has inherit(relationship) "foo" {   /* the file contains foo */
-        refs "bar"                      /* a word of its own: foo refers to bar */
+    context has
+    "foo" {            /* the file contains foo */
+        refs "bar"     /* a word of its own: foo refers to bar */
     }
 }
 ```
 
 Type selectors (`func`, `mod`, `file`, …) take no part in it: they constrain
 the symbol type and leave the relationship as they found it. A statement with
-no word on it, and none carried down to it, is reached by any relationship. The full
-rule, and `inherit(type)` for type words, is in the
-[Syntax Reference](/docs/syntax/#inherit).
+no word on it, and none held for its block, is reached by any relationship.
+The full rule, for types, projects and hidings as well, is in the
+[Syntax Reference](/docs/syntax/#context).
 
 ### Nested Containment
 
@@ -257,11 +262,12 @@ This finds:
 
 No explicit `has` needed — a statement with no word is reached by
 containment too. To ask for containment and nothing else at every level,
-carry the word:
+write it on a `context` line:
 
 ```askl
 dir("/src") {
-    has inherit(relationship) mod {
+    context has
+    mod {
         func("handler")
     }
 }

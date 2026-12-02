@@ -42,7 +42,7 @@ command" even means.
 
 Besides its content verbs a command carries **filters** — the units of
 filter composition: a name pattern, a type constraint,
-`project("linux")`, `ignore(...)`. (A *verb* is the generic execution
+`project("linux")`, `hide(...)`. (A *verb* is the generic execution
 unit — see [Queries and their Meaning](/docs/design/semantics); most
 filters arrive as verbs, but not all — a bare name string is a filter
 without being a verb.) For keying and evaluation the filters are
@@ -52,12 +52,11 @@ nodes.
 
 Two details, each worth its own sentence:
 
-- **Inheritance.** "All of them" means all filters *on the
-  command* — which includes filters inherited from enclosing
-  substatements (inheritable filters are copied into child commands at
-  parse time). A nested command's \(F_c\) therefore already reflects its
-  ancestors' constraints; nothing later needs to walk the enclosing
-  substatements.
+- **Blocks.** "All of them" means all filters *on the
+  command* — which includes what the `context` lines of the enclosing
+  blocks hold for it (they are copied into the commands of the block's
+  statements at parse time). A nested command's \(F_c\) therefore already
+  reflects them; nothing later needs to walk the enclosing statements.
 - **Uniformity.** \(F_c\) applies to every content verb of the command
   alike — physically at read time, where every read of the command's layers
   conjoins the same \(F_c\) over their rows; a populate consults at most

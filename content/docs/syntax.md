@@ -110,7 +110,7 @@ are described under [Relationship Words](#relationship-modifiers).
 
 #### The default is all four {#default-relationship}
 
-A statement in braces with no relationship word on it is reached by **any** of the four: `"foo" { "bar" }` keeps `bar` whether `foo` references it, contains it, declares it or holds it. That is why `mod("pkg") { func }` and `file("/main.go") { "handler" }` work without `has`, and why `"foo" { "bar" }` reads as "foo calls bar" when both are functions, which cannot contain one another. A word says how its own statement is reached, and no other: the statements nested below go back to the default unless [`inherit(relationship)`](#inherit) carries the word down. Type selectors — `func`, `mod`, `file`, … — never change the relationship; they only constrain the symbol type.
+A statement in braces with no relationship word on it is reached by **any** of the four: `"foo" { "bar" }` keeps `bar` whether `foo` references it, contains it, declares it or holds it. That is why `mod("pkg") { func }` and `file("/main.go") { "handler" }` work without `has`, and why `"foo" { "bar" }` reads as "foo calls bar" when both are functions, which cannot contain one another. A word says how its own statement is reached, and no other: the statements nested below go back to the default unless a [`context` line](#context) holds a word for their block. Type selectors — `func`, `mod`, `file`, … — never change the relationship; they only constrain the symbol type.
 
 ### 4. Pattern Matching
 
@@ -174,10 +174,10 @@ A string prefixed with `g` is a **glob pattern**: `*` matches any run of charact
 g"handle*"          // functions starting with "handle"
 g"*alloc*"          // anything containing "alloc"
 file(g"*.go")       // all Go files
-ignore(g"*_test")   // exclude test symbols
+hide(g"*_test")     // leave out test symbols
 ```
 
-Glob strings work in every name position: bare selectors, `func()`/`file()`/`mod()`/... (in both selector and filter mode), `ignore()`, and `filter("exact_name", ...)`/`filter("compound_name", ...)`.
+Glob strings work in every name position: bare selectors, `func()`/`file()`/`mod()`/... (in both selector and filter mode), `hide()`, and `filter("exact_name", ...)`/`filter("compound_name", ...)`.
 
 **Matching rules:**
 
@@ -204,7 +204,7 @@ Verb arguments are typed. There are three primitive types:
 ```askl
 search("EXPORT_SYMBOL", whole_word=true, limit=2000)
 loc("main.c", 42)
-label("handlers", inherit=true)
+limits(symbols=300)
 ```
 
 **A quoted value is a string, even when it reads like a number or a flag.**
@@ -218,7 +218,7 @@ search: 'limit' expects an integer, found the string "500" — write limit=500
 
 This matters because arguments used to be strings without exception. Queries
 written before argument types existed need the quotes removed from `limit`,
-`whole_word`, `inherit`, and `loc()`'s line number.
+`whole_word`, the numbers of `limits()`, and `loc()`'s line number.
 
 Which type an argument takes follows what it means, not what it looks like.
 `case="smart"` stays a string because it is one of three named modes, not a
@@ -416,7 +416,7 @@ write:
 
 | Verb | Description |
 |------|-------------|
-| `ignore("pattern")` | Exclude symbols whose path carries the pattern, on any label (see [ignore](#ignore-symbol-filtering)) |
+| `hide(E)` | Leave out what `E` selects: on a statement, from that statement; on a `context` line, from every statement of its block (see [hide](#hide)) |
 | `project("name")` | Only include symbols from a specific project |
 | `package("path")` | Only include symbols strictly under a package path |
 | `filter("kind", "value")` | Generic filter (see below) |
@@ -429,7 +429,7 @@ write:
 | `mod` (no name) | Only include module symbols |
 | `file` (no name) | Only include file symbols |
 | `dir` (no name) | Only include directory symbols |
-| `any` (no name) | Include every symbol type (removes a type carried down with `inherit(type)`) |
+| `any` (no name) | Include every symbol type (replaces, for its statement, a type a `context` line holds) |
 
 > **Note:** Type selectors like `func` behave differently based on arguments:
 > - Without a name (`func`) → **Filter**: constrains the statement it is written in to that type, and no other statement
@@ -455,8 +455,7 @@ write:
 | `declares` | The statement is reached by what a macro's invocations declared (`↦`) |
 | `holds` | The statement is reached by what a slot holds (`⇢`) |
 | `calls`, `writes`, `takes` / `reads` | `refs`, narrowed to the references that state that role |
-| `inherit(relationship)`, `inherit(type)` | Carry the statement's relationship word, or its type, to the statements below |
-| `context` | A line whose words hold for every statement of the query |
+| `context` | A line whose words hold for every statement of its block (see [context](#context)) |
 | `label("name")` / `@name` | Label this statement for reuse |
 | `unnest` | List every descendant, folded symbols included |
 | `nested` | List exactly one structural level |
@@ -477,8 +476,8 @@ Predicate verbs combine with `or`, `and`, `not`, and grouping parentheses
 (adopted design: [Filter Expressions](/docs/design/filter-expressions)):
 
 ```askl
-func or method { "foo" }                 /* foo, of either type */
-project("a") or project("b") { "bar" }   /* bar in either project */
+func or method "foo"                     /* foo, of either type */
+project("a") or project("b") "bar"       /* bar in either project */
 "open" or "close"                        /* one branch: either name */
 func and not g"test_*"                   /* functions except test_* */
 "main" and not (g"kl*" and package("k8s.io/klog"))
@@ -492,8 +491,8 @@ statement; newlines are allowed inside parentheses.
 
 **What may appear in an expression.** Predicate verbs only: name patterns,
 type selectors (bare or named), `project(...)`, `package(...)`,
-`filter(...)`, `ignore(...)`. Everything else is rejected with a hint:
-traversal modes (`unnest`, `nested`), `inherit(...)` and labels are not
+`filter(...)`. Everything else is rejected with a hint:
+traversal modes (`unnest`, `nested`), `hide( … )` and labels are not
 predicates; `search(...)`, `loc(...)`, layer literals, label uses and `all`
 are [sources](#sources), joined with `union` and filtered with `where`; bare
 `any` and `select` constrain nothing; `forced` is a
@@ -516,14 +515,12 @@ or has` is an error that says to write them side by side. See
 - An `or` of names is ONE branch: one query and one no-match warning for
   the whole disjunction — `"a" or "b"` says *either is fine*.  An `or` is a
   start only when each part is (`"main" or func` is not).
-- A filter group inherits into `{ }` scopes **as a unit**, when each of
-  its positive members would on its own: `project("a") or project("b")`
-  does, `func or method` does not, because a type word stays in its
-  statement.  A child statement's own term of the same kind replaces an
-  inherited group wholesale.  An exclusion that is all a statement writes
-  (`not "x"`) accumulates instead — it narrows, like `ignore`, and inherits
-  unconditionally; beside a name it is joined with `and` (`"main" and not
-  "x"`) and stays on its statement.
+- A [`context` line](#context) holds a group for a block **as one
+  setting**: `context project("a") or project("b")`, `context func or
+  method`. A statement's own term of the same kind replaces the group
+  wholesale, for that statement.  A `not E` is a test of the one statement
+  it is written on; beside a name it is joined with `and` (`"main" and not
+  "x"`). What a whole block leaves out is a `context hide(E)` line.
 
 > **Footgun:** `func ("foo")` — with a space — is still an argument list,
 > not `func` AND a grouped name: a `(` after a verb name binds as
@@ -674,18 +671,19 @@ may be a variable, a macro or a type, and is found by its name. Nothing is
 set for the child scope either: under any parent, a scope with no type word
 accepts every type.
 
-To carry a type into every scope below, ask for it with
-[`inherit(type)`](#inherit) on the same statement. A scope that writes its own
-type replaces the inherited one from there down, and bare `any` removes it:
+To hold a type for every statement of a block, write it on a
+[`context` line](#context) in its braces. A statement that writes its own
+type replaces it for itself, and bare `any` is any type there; the
+statements below are held to the line again:
 
 ```askl
-data inherit(type) { { "bar" } }        /* both inner scopes are data too */
-data inherit(type) { any { "bar" } }    /* any stops it: the inner scopes match all types */
+data { context data; { "bar" } }        /* both inner statements are data too */
+data { context data; any { "bar" } }    /* the middle one is any type; bar is data */
 ```
 
 ### Statements without a relationship word
 
-A statement in braces that writes no relationship word — and is handed none by an `inherit(relationship)` above it — is reached from its parent by every relationship ([the default is all four](#default-relationship)). Type selectors do not change that:
+A statement in braces that writes no relationship word — and is given none by a `context` line of its block — is reached from its parent by every relationship ([the default is all four](#default-relationship)). Type selectors do not change that:
 
 ```askl
 /* Files inside /src */
@@ -735,9 +733,9 @@ func { "kfree" calls }     /* the same query: the order of terms means nothing *
 **Each child has its own word.** `"a" { calls "b"; has "c" }` keeps `a` if it
 calls `b` and contains `c`; a child that writes no word is reached by any of
 the four. A word reaches no further than its own statement: a statement nested
-below is back to the default unless it writes a word of its own, or
-[`inherit(relationship)`](#inherit) carries this one down. The words take no
-arguments.
+below is back to the default unless it writes a word of its own, or a
+[`context` line](#context) of its block holds one: `"main" { context calls;
+{ } }` is two levels of calls. The words take no arguments.
 
 **A word on a top-level statement is an error**: a top-level statement has no
 parent to be reached from. The error offers both directions, in the query's
@@ -1170,8 +1168,10 @@ nested { "data_d" }     /* func_a */
 > **Where the modifier goes.** A traversal mode belongs to the statement whose
 > reach it bounds. For downward traversal that is the statement *inside* the
 > braces — `file("main.c") { nested }`, not `file("main.c") nested { }` — and
-> for upward derivation it is the statement that owns the scope. Modes do not
-> inherit into child scopes, and they do not combine: the last one written wins.
+> for upward derivation it is the statement that owns the scope. A mode
+> written on a statement acts on that statement only (`context nested` in
+> braces holds one for every statement of them), and modes do not combine:
+> the last one written wins.
 
 ### any (Any Symbol Type)
 
@@ -1180,10 +1180,11 @@ nested { "data_d" }     /* func_a */
 for is "all of them".
 
 **Bare `any`** is a filter. A scope with no type word already accepts every
-type, so its one job is to cancel a type that `inherit(type)` carried down:
+type, so its one job is to replace, for its own statement, a type a
+[`context` line](#context) holds:
 
 ```askl
-data inherit(type) { any { "bar" } }   /* Inner scopes match all types, not just data */
+data { context data; any { "bar" } }   /* the middle statement matches all types, not just data */
 ```
 
 **`any("name")`** is a selector, and matches that name at whatever type carries
@@ -1200,56 +1201,6 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 > constraint rather than a reason for a statement to exist: `any` on its own is
 > rejected by the [anchor rule](/docs/design/planning/#anchors). Use `all`
 > to enumerate.
-
-### Carrying a word into nested scopes: `inherit` {#inherit}
-
-**A word belongs to the statement it is written in; `inherit(kind)` carries
-it.** A relationship word says how its own statement is reached from its
-parent, and a type word filters its own statement. Neither reaches the
-statements nested below unless the statement says so:
-
-```askl
-file { has "foo" { "bar" } }
-/* the file contains foo; bar is reached by the default: foo refers to bar, or contains it */
-
-file { has inherit(relationship) "foo" { "bar" } }
-/* has is asked of bar too: foo must contain bar */
-
-"a" { calls inherit(relationship) "b" { "c" { "d" } } }   /* a four-deep call chain */
-"a" { calls "b" { calls "c" { calls "d" } } }             /* the same, written out */
-
-data inherit(type) { { "bar" } }                          /* both inner scopes are data too */
-```
-
-- `inherit(relationship)` carries the statement's relationship word — a word
-  or an `or` of them — to every statement below it, **until a statement
-  writes its own**. That statement is then reached by its own word, the
-  statements below it by the default again, and its word is carried further
-  only if that statement says `inherit(relationship)` too.
-- `inherit(type)` carries the statement's type the same way: a type word, a
-  named type selector, `filter("type", …)` or a type group
-  (`func or method inherit(type)`).
-- Carrying both is two verbs:
-  `data inherit(type) "x" { has inherit(relationship) { } }`.
-- Like every term, `inherit(...)` acts on the statement it is written in and
-  may stand anywhere in it, before or after what it carries.
-- With nothing to carry it changes nothing: `"foo" inherit(type) { }` is
-  `"foo" { }`.
-- It copies words onto statements that exist. It never adds a hop.
-- A [`context` line](#context-carries) holds what it writes without being told
-  to.
-
-The kind is one of two bare words, and the errors name them:
-
-```
-`inherit` needs what to carry: write `inherit(relationship)` or `inherit(type)`
-`inherit` carries a statement's relationship or its type, not `expression`: write `inherit(relationship)` or `inherit(type)`
-the kind is a word, not a string: write `inherit(type)`
-`inherit` carries one kind: write `inherit(relationship) inherit(type)` to carry both
-```
-
-Traversal modes (`nested`, `unnest`) are not carried by either kind; they
-belong to the one statement they are written on.
 
 ## Generic Verbs
 
@@ -1324,32 +1275,49 @@ filter("exact_name", "/src/main.go") /* Exact-name anchor */
 - `"compound_name"`: Filter by compound name pattern (token matching)
 - `"exact_name"`: Filter by exact symbol name
 
-**Parameters:** `inherit` — boolean, default `false`; `filter("compound_name", "main", inherit=true) { … }` carries the constraint into nested scopes. For a type filter, [`inherit(type)`](#inherit) beside it does the same.
+`filter` takes no named argument. A type filter may stand on a
+[`context` line](#context) (`context filter("type", "func")`); a name filter
+is a name, and a name cannot.
 
-### ignore (Symbol Filtering)
+### hide (Leave Out) {#hide}
 
-Excludes symbols matching a pattern from current and nested statements.
+`hide(E)` leaves out what `E` selects. **Written on a statement it covers
+that statement only; on a [`context` line](#context) it covers every
+statement of the line's block, at any depth.** "This node and everything
+below it" is the two together:
 
 ```askl
-ignore("test") "main" {}        /* Ignore test functions */
-ignore("builtin") ignore("fmt") "process" {}  /* Multiple ignores */
+"main" hide(package("fmt")) { }                               /* main is no fmt symbol; its callees may be */
+"main" { context hide(package("fmt")) }                       /* main's callees, without fmt */
+"main" hide(package("fmt")) { context hide(package("fmt")) }  /* neither */
+context hide(package("builtin") or package("fmt")); "process" { }  /* the whole query */
 ```
 
-`ignore` and `not` coincide on simple names but are not aliases: `not "x"`
-negates the leaf name only, while `ignore("x")` excludes any symbol whose
-path carries the label `x` — `"foo.bar" ignore("foo")` is empty,
-`"foo.bar" and not "foo"` keeps it. A plain string stays literal inside
-`ignore`, so a wildcard needs a glob: `ignore(g"kl*", package="k8s.io/klog")`
-is `not (g"kl*" and package("k8s.io/klog"))` — see
-[Boolean Operators](#boolean-operators). Like all exclusions, ignores
-accumulate and inherit into nested scopes.
+Inside `hide( … )` stand the tests a statement writes — a name, a glob, a
+type word, `project(…)`, `package(…)` — joined with `and`, `or`, `not`.
+What a name hides is what the name selects: `hide("foo")` hides the symbols
+whose **leaf** is `foo`, as `not "foo"` does, so `"foo.bar" hide("foo")`
+keeps `foo.bar`; the label `foo` anywhere in a dotted name is
+`filter("compound_name", "foo")`. A plain string stays literal, so a
+wildcard needs a glob: `hide(g"kl*" and package("k8s.io/klog"))`.
 
-### context (Lines for the Whole Query) {#context}
+`hide(E)` holds no kind: hidings add up, on one statement, on one line, on
+several lines and along the nesting, and a second `hide` never replaces the
+first. `not E` and `hide(E)` are two mechanisms: `not E` is a test in the
+filter of the one statement it is written on, beside its other tests (see
+[Boolean Operators](#boolean-operators)).
 
-A `context` line holds words a statement could write for itself — a type, a
-project, a package, a relationship, a limit, nesting — and they hold for
-**every statement of the query, at every depth**. Several kinds may stand on
-one line, and `hide( … )` leaves out what it names:
+### context (Lines for a Block) {#context}
+
+**Nothing carries by itself.** A word written on a statement — a type, a
+project, a package, a relationship word, a limit, a nesting mode, a `hide` —
+acts on that statement only. What holds for a block is written as a line of
+its own inside that block: a `context` line. It holds words a statement
+could write for itself, and they hold for **every statement of its block, at
+every depth**. At the top level the block is the whole query; in braces it
+is the statements of the braces, and **not** the statement that owns them.
+Several kinds may stand on one line, and `hide( … )` leaves out what it
+names:
 
 ```askl
 context project("kueue") hide(package("fmt") or package("k8s.io/klog"))
@@ -1357,19 +1325,21 @@ context project("kueue") hide(package("fmt") or package("k8s.io/klog"))
 "main" { "Run" { } }   /* this and every other statement: kueue, without fmt and klog */
 ```
 
-A `context` line is a line of its own at the top level; it may stand anywhere
-among the statements, before them or after them, and holds for all of them.
-Its words follow `context` on the same line: a newline ends it, so words on
-the next line form a statement of their own.
+```askl
+"main" {
+  context calls
+  { }                  /* two levels of calls: the line holds at every depth */
+}
+```
 
-#### A context line holds what it writes {#context-carries}
+A `context` line is a line of its own; it may stand anywhere among the
+statements of its block, before them or after them, and holds for all of
+them. Its words follow `context` on the same line: a newline or a `;` ends
+it, so in `"main" { context calls; { } }` the braces hold a line and one
+statement. Braces that hold only `context` lines are empty braces: `"main" {
+context calls }` is one level of calls.
 
-In a statement, a relationship word and a type word stay in that statement
-unless [`inherit(...)`](#inherit) carries them. A `context` line is not a
-statement and has no braces of its own, so what it holds is written for
-**every statement, at every depth**, with no `inherit(...)` (a relationship
-word for every statement in braces: a top-level statement is reached from
-nothing):
+#### What a context line holds {#context-carries}
 
 ```askl
 context has
@@ -1381,42 +1351,47 @@ context func
 "main" { { } }                   /* main's callees and theirs, functions only */
 ```
 
-A statement that writes its own type replaces the line's for itself and the
-statements below it, and one that writes its own relationship word is reached
-by it, exactly as either replaces one carried by `inherit(...)`.
+```askl
+project("kueue") "main" {        /* main, in kueue */
+  context project("kueue")
+  "Run" { }                      /* Run and its callees, in kueue too */
+}
+```
 
-#### One setting of each kind; hidings add up
+A relationship word on a top-level line is for every statement in braces: a
+top-level statement is reached from nothing.
 
-One setting of each kind holds for the whole query. Two `context` lines that
-both set a project (or a type, a package, a relationship, a limit) are
-refused, whichever comes first — position decides nothing. To look in either
-of two projects, write one setting: `context project("a") or project("b")`.
-Lines of different kinds compose:
+#### One setting of each kind; the nearer replaces
+
+One setting of each kind is in force for a statement: a nearer `context`
+line, or the statement's own word, replaces a farther one of its kind. A
+statement's own word replaces it **for that statement only**; the statements
+in its braces are given the block's setting again:
+
+```askl
+"main" {
+  context calls
+  refs "x" { }                   /* x is reached by refs; what x relates to, by calls */
+  "y" { context refs; { } }      /* below y, refs */
+}
+```
+
+Two `context` lines of one block that both set a project (or a type, a
+package, a relationship, a limit) are refused, whichever comes first —
+position decides nothing. To look in either of two projects, write one
+setting: `context project("a") or project("b")`. Lines of different kinds
+compose, and hidings add up along the nesting: a `hide` never replaces
+another.
 
 ```askl
 context project("myproject")
 context hide(package("test"))          /* both hold for every statement */
-"main"
-```
-
-`hide(E)` holds no kind: hidings add up, on one line or on several, and a
-second `hide` never replaces the first. Inside `hide( … )` stand the tests a
-statement writes — a name, a glob, a type word, `project(…)`, `package(…)` —
-joined with `and`, `or`, `not`. `hide` stands on a `context` line only.
-
-To span two projects in one query, give each statement its own project: a
-statement's own word replaces the setting for that statement and the
-statements in its braces.
-
-```askl
-project("ucx") dir("cuda_ipc") { func { g"cuMemcpy*" } }
-
-project("linux") "drm_xe_vm_bind"
+"main" { context hide(package("mock")) }  /* main's callees: neither test nor mock */
 ```
 
 #### A context line is not a statement
 
-A `context` line configures the query; it never produces rows of its own.
+A `context` line configures its block; it never produces rows of its own.
 What follows from that is an error rather than a silent surprise:
 
 **It takes no names or sources.** A name (`"main"`, `func("main")`, a glob)
@@ -1431,7 +1406,7 @@ context project("myproject")           /* write it as its own statement */
 ```
 
 **It takes no labels.** A label names *one* statement's result set, and
-"every statement" is not one result set. Labels belong on the statements a
+"every statement of a block" is not one result set. Labels belong on the statements a
 `context` line holds for:
 
 ```askl
@@ -1443,18 +1418,19 @@ func("main") @lib
 ```
 
 **It takes no `not E`.** `not E` is a test of the statement it is written on;
-what is left out of every statement is `hide(E)`.
+what is left out of every statement of a block is `hide(E)`.
 
-**It has no braces, and stands at the top level.** `context { … }` and a
-`context` line inside braces are refused. `context` begins its line: a word
-in front of it is refused rather than lost.
+**It has no braces.** `context { … }` and `context project("p") { … }` are
+refused. `context` begins its line: a word in front of it is refused rather
+than lost.
 
 ### project (Project Filter)
 
 Filters results to a specific project (useful in multi-project setups).
 
 ```askl
-project("myproject") "main" {}    /* Only symbols from myproject */
+project("myproject") "main" {}    /* main from myproject; what it relates to, from any project */
+context project("myproject"); "main" {}   /* everything from myproject */
 ```
 
 #### Filtering a project vs. narrowing the request
@@ -1478,9 +1454,10 @@ that request.
 
 ### package (Package Path Filter)
 
-Keeps only symbols strictly under a package path — the positive form of
-`ignore(package=...)`. It inherits into nested scopes and composes in
-[boolean expressions](#boolean-operators).
+Keeps only symbols strictly under a package path. Written on a statement it
+filters that statement; on a [`context` line](#context) every statement of
+its block. It composes in [boolean expressions](#boolean-operators), and
+`hide(package(…))` leaves a package out.
 
 ```askl
 package("k8s.io/klog") "main" {}          /* main, under k8s.io/klog only */
@@ -1602,12 +1579,8 @@ label("handlers") "handler" {}
 @handlers "handler" {}
 ```
 
-The `@` prefix is shorthand for `label("...")`. Use `@@` for inheritable labels:
-
-```askl
-@@handlers "handler" {}
-/* Equivalent to: label("handlers", inherit=true) "handler" {} */
-```
+The `@` prefix is shorthand for `label("...")`. A label names the one
+statement it is written on; a `context` line holds none.
 
 ### use (Reuse a Label)
 
@@ -1672,7 +1645,6 @@ Askl provides shortcut syntax for labels and reuse, using the `@` and `#` prefix
 | Shortcut | Equivalent | Description |
 |----------|-----------|-------------|
 | `@foo` | `label("foo")` | Labels the current statement as "foo" |
-| `@@foo` | `label("foo", inherit=true)` | Labels with propagation to child scopes |
 | `#foo` | `use("foo")` | Uses the labeled statement's results |
 
 **Example:**
@@ -1740,7 +1712,7 @@ mod("pkg") { "handler" {{}} }
 ### Filter by Project and Type
 
 ```askl
-project("backend") mod("api") { func("Create") }
+context project("backend"); mod("api") { func("Create") }
 /* Create functions in api module of backend project */
 ```
 
@@ -1774,10 +1746,10 @@ macro("DEFINE_MUTEX") { data }                   /* today: the mutexes */
 "vfs_read" { field { func } }                    /* today: the same chain */
 
 /* A call chain, four deep */
-"a" { calls inherit(relationship) "b" { "c" { "d" } } }
+"a" { context calls; "b" { "c" { "d" } } }
 
 /* Only the contents, at every level */
-file("/main.go") { has inherit(relationship) func { } }
+file("/main.go") { context has; func { } }
 ```
 
 ## Scope Types
@@ -1877,9 +1849,9 @@ only when the response is assembled.
 
 #### Raising the limits: the `limits()` verb {#limits-verb}
 
-`limits(symbols=N, listing=M)` overrides the defaults on the command it
-sits on, and inherits into nested scopes (pass `inherit=false` to stop
-that). At least one of `symbols` or `listing` is required; `0` means
+`limits(symbols=N, listing=M)` overrides the defaults on the statement it
+is written on, and on that statement only; on a [`context` line](#context)
+it holds for every statement of the line's block. At least one of `symbols` or `listing` is required; `0` means
 unlimited.
 
 - `symbols` — distinct symbols (nodes) the command's selection may ship.
@@ -1889,16 +1861,16 @@ unlimited.
   [per-node listings](#paged-listings).
 
 ```askl
-mod("amdgpu") limits(symbols=300) { func }
-/* the module and its <=300 functions, instead of the default 100 */
+mod("amdgpu") { context limits(symbols=300); func }
+/* the module's <=300 functions, instead of the default 100 */
 
 func("handler") limits(listing=200)
 /* show up to 200 instances and 200 out-edges on each handler node */
 ```
 
 Because it rides in the query text, a shared `#q=` link carries its own
-limits. A child command's own `limits()` wins over an inherited one, per
-field.
+limits. A statement's own `limits()` wins over a `context` line's, and a
+nearer line over a farther one, per field.
 
 ### Discovery caps and the incompleteness warning {#incompleteness}
 
@@ -1909,7 +1881,7 @@ carries the warning:
 
 ```text
 too many results in `{ "printk" }`: this part of the graph is incomplete.
-Narrow it with a name or glob, a type filter, `ignore(...)`,
+Narrow it with a name or glob, a type filter, `hide(...)`,
 `project(...)`, or fewer hops
 ```
 
