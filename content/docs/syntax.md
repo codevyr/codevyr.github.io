@@ -416,7 +416,7 @@ write:
 | Verb | Description |
 |------|-------------|
 | `hide(E)` | Leave out what `E` selects: on a statement, from that statement; on a `context` line, from every statement of its block (see [hide](#hide)) |
-| `unhide(B)`, `unhide` | Show again what `B` selects (bare: everything) of what is hidden farther out, on a statement or for a block (see [unhide](#unhide)) |
+| `unhide(B)`, `unhide` | Show again what `B` selects (bare: everything) of what is hidden before it, on a statement or for a block; the last hiding word that covers a symbol decides (see [unhide](#unhide)) |
 | `any(type)`, `any(project)`, `any(package)`, `any(relationship)` | Cancel the setting of that kind (see [context](#context)) |
 | `project("name")` | Only include symbols from a specific project |
 | `package("path")` | Only include symbols strictly under a package path |
@@ -496,8 +496,9 @@ Inside an expression a verb contributes only its predicate — `file or dir
 
 **Relationship words are an expression of their own.** `has`, `refs`,
 `declares`, `holds` and the role words join with each other, with `or` and
-parentheses only (`{ calls or holds … }`), and never with a predicate: `func
-or has` is an error that says to write them side by side. See
+parentheses only (`{ calls or holds … }`), and never with a predicate:
+`func and has` is an error that says to write them side by side, and `func
+or calls` is not supported yet (the error offers both readings). See
 [Joining relationship words](#relationship-or).
 
 **Three rules keep expressions predictable:**
@@ -904,10 +905,24 @@ func or data { calls or holds "x" }       /* a type group on the parent, a relat
 
 On one statement a type expression and a relationship expression stand side
 by side (`calls or holds func or data`). They never mix inside one
-expression:
+expression. Joined with `and`, they are the two side by side:
 
 ```
 `func` is a type, `calls` a relationship: write them side by side: `calls func`
+```
+
+Joined with `or`, `func or calls` would be a test on each child: "keep a
+child that is a function or that is reached by a call". That is not
+supported yet (it needs the line and the symbol tested in one read), and
+the error offers both spellings that run today — the two side by side for a
+child that is both, and two sibling statements for either:
+
+```
+"main" { func or calls "a" }
+/* `func or calls` joins a test and a relationship word with `or`, which is not
+   supported yet: it would keep a child that `func` selects or that is reached
+   by `calls`. For a child that is both, write `calls func "a"`; for either,
+   write two statements: `func "a"; calls "a"` */
 ```
 
 **A statement says its relationship once.** Two relationship expressions in
@@ -1211,16 +1226,27 @@ nested { "data_d" }     /* func_a */
 > braces holds one for every statement of them), and modes do not combine:
 > the last one written wins.
 
-**A mode chooses what a listing shows, never what a relationship means.** It
-acts on a statement that *lists* — one that names nothing and does not lie
-between two statements that name something. On a statement that is matched
-(it names something, or lies between two that do) a mode changes nothing,
-and its lines mean what their words mean: `has` is containment at any depth.
+**A mode decides whether folded symbols take part in a statement that names
+nothing, never what a relationship means.** `unnest` acts on any unnamed
+statement — one that lists, or one that lies between two statements that
+name something: folded symbols stay out by default, and `unnest` brings them
+in. `nested` lists one level on a statement that lists; on a statement
+between two names it changes nothing, and its lines mean what their words
+mean: `has` is containment at any depth. On a statement that names something
+no mode changes anything.
 
 ```askl
 dir("dir_root") { has file { has "data_d" } }          /* the file between them */
-dir("dir_root") { has nested file { has "data_d" } }   /* the same: the file is matched, not listed */
+dir("dir_root") { has nested file { has "data_d" } }   /* the same: `nested` does not make `has` one level */
+func("func_b") { has func { has "data_g" } }           /* nothing: the function between them is folded */
+func("func_b") { has unnest func { has "data_g" } }    /* the folded gen_g between them, and data_g */
 ```
+
+The folded notice ("leaves out N folded (macro-generated) symbols … Add
+`unnest` to list them") is said of a statement that lists, where `unnest`
+does list them. On a statement between two names it is not said: what
+`unnest` lets in there is kept only if it relates to the statements around
+it, and the notice cannot tell that without a read of its own.
 
 ### any (Any Symbol Type)
 
@@ -1287,6 +1313,13 @@ as a named child's are. The word `select` is gone: at top level the form is
 func("vfs_read") { some }     /* vfs_read only if it relates to anything */
 ```
 
+A `some` that fails says why, in the response's warnings:
+
+```
+"vfs_read" { some data }
+/* `some data` found nothing that relates to `"vfs_read"`, so `"vfs_read"` is left out */
+```
+
 See [Conditions and listings](#conditions-and-listings).
 
 ### Name selection (quoted strings)
@@ -1351,8 +1384,8 @@ and the other symbols shown.
 
 #### unhide (Show Again) {#unhide}
 
-`unhide(B)` shows again what `B` selects of what is hidden farther out; a
-bare `unhide` shows again everything hidden farther out. It follows the same
+`unhide(B)` shows again what `B` selects of what is hidden before it; a
+bare `unhide` shows again everything hidden before it. It follows the same
 rule as `hide`: **on a statement it covers that statement only, on a
 `context` line every statement of its block**. It matches by set, of any
 kind — `klog` out of a hidden `package("k8s.io")` — and it never selects.
@@ -1371,16 +1404,28 @@ context hide(package("fmt"))
 "Sprintf" unhide                 /* finds fmt's Sprintf: shown again for this statement */
 ```
 
-**Depth is the only order.** An `unhide` shows again what is hidden at a
-smaller depth — on the `context` lines of the blocks around it, and, for a
-statement's own `unhide`, on the lines of its own block — and a `hide`
-nearer in hides again. A `hide` and an `unhide` at one depth (one line, the
-lines of one block, the words of one statement) do not meet: to hide a
-package except part of it in one place, say so in the hiding,
-`hide(package("k8s.io") and not package("k8s.io/klog"))`.
+**Hiding words are applied in order, and the last word that covers a symbol
+decides.** The order is: the blocks farther out first; within a block, the
+hiding words of its `context` lines as written — the lines in the order they
+stand, the words of a line left to right; then a statement's own words, as
+written. Starting from everything visible, each `hide(X)` hides what `X`
+selects, each `unhide(B)` shows what `B` selects, and a bare `unhide` shows
+everything:
 
-A top-level `context unhide` is refused: nothing is hidden outside the
-query.
+| Written | What is hidden |
+|---|---|
+| `context hide(package("os")) unhide(package("os"))` | nothing: `os` is shown |
+| `context unhide(package("os")) hide(package("os"))` | `os` |
+| `context hide(package("k8s.io")) unhide(package("k8s.io/klog"))` | `k8s.io`, except `klog` |
+| `context unhide hide(X)` | what was hidden outside is shown again, then `X` is hidden |
+| `context hide(X) unhide` | nothing: everything is shown |
+
+A `context` line still holds for every statement of its block wherever it
+stands among them; written order matters only among hiding words. The same
+words in another order are another hidden set.
+
+An `unhide` with nothing hidden before it is never refused, at the top level
+either: it gets a notice (below).
 
 #### What the engine says about hiding {#hiding-notices}
 
@@ -1406,9 +1451,11 @@ when it is true:
   name's "matched no symbols" warning then suggests no other spelling:
   every spelling would be hidden as well.
 - **An `unhide` that reaches nothing** says so: "`unhide("b")` (line 1)
-  shows nothing again: nothing is hidden farther out", or "what it selects is
-  never what `hide(package("test"))` (line 1) hides" when the words tell that
-  the two cannot meet (two packages, neither under the other).
+  shows nothing again: no `hide` comes before it" (at the top level too),
+  "`unhide` (line 1) before it already shows everything", or "what it
+  selects is never what `hide(package("test"))` (line 1) hides" when the
+  words tell that the two cannot meet (two packages, neither under the
+  other).
 - **A `hide` on a statement that cannot matter there**, because it hides
   nothing the statement would find, offers the `context` form in its braces:
   `"main" hide(package("fmt")) { }` is told "`hide(package("fmt"))` on
@@ -1672,19 +1719,28 @@ needs a name of its own.
 `takes` / `reads`, `holds` and `declares`, joined with `and`
 (`forced(calls and writes) "child"`); `refs` is the same as no word. A
 role word and a relation word are two rows, as the index would store them.
-The relationship word in force is then applied to the drawn line as to a
-line read from the index, so `"parent" { calls forced "child" }` draws no
-line, and says so:
+**No relationship applies to a drawn line**: what its `forced( … )` states
+is what is drawn. A relationship word beside `forced`, before or after it,
+is refused, offering the one spelling:
 
 ```
-`forced "child"` draws a line that states nothing, and `calls` passed over
-it: write `forced(calls) "child"`
+"parent" { calls forced "child" }
+/* `calls` beside `forced`: a drawn line states what its `forced( … )` says,
+   and a relationship word says nothing more of it: write `forced(calls) "child"` */
+"parent" { has forced "child" }
+/* `has` beside `forced`: containment cannot be drawn (…): write `forced "child"` */
 ```
+
+and a `context` relationship of the block does not reach a forced statement:
+`"parent" { context calls; forced "child" }` draws its line. The block's
+other context — project, type, package, hiding — holds for what the forced
+statement selects, as for every statement of the block.
 
 **Refused:** `forced` on a top-level statement (a line needs a parent to
-start from); `or`, `not` and `has` inside `forced( … )` (a drawn line is a
-fact, not a test, and containment is the tree the answer nests by);
-`forced` inside a filter expression; `forced` twice in one statement.
+start from); a relationship word beside `forced`; `or`, `not` and `has`
+inside `forced( … )` (a drawn line is a fact, not a test, and containment
+is the tree the answer nests by); `forced` inside a filter expression;
+`forced` twice in one statement.
 
 **When to use:**
 - Function pointer calls not detected by analysis
