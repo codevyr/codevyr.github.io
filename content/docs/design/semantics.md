@@ -396,10 +396,10 @@ standing when the weak half matches nothing.
 A substatement is a *weakness candidate* when its command is
 **non-constraining**: every selector is a unit verb or a bare (nameless)
 type selector, **and** no verb of any kind constrains a name. A name is a
-name wherever it is written — `filter("exact_name", "x")` pins a set as
-tightly as `"x"` does, and makes its command constraining even though it
-is a filter. Type predicates stay structural, so bare `func` and a
-type filter both leave a command a candidate.
+name wherever it is written — an expression of names, `"x" or "y"`, pins
+a set as tightly as `"x"` does, and makes its command constraining even
+though it is a filter. Type predicates stay structural, so bare `func` and
+`func or data` both leave a command a candidate.
 
 Which candidates are weak is decided per top-level statement, on its
 **query graph**: a vertex per substatement, an undirected edge per scope
@@ -468,8 +468,7 @@ one's constraints and read as a constraint-only component, failing the
 satisfiability check it is not subject to.
 
 An **anchor** is a verb that can produce instances on its own: a name
-pattern, a name filter (`filter("exact_name", …)`,
-`filter("compound_name", …)`), `search(...)`, `loc(...)`, a layer
+pattern, `search(...)`, `loc(...)`, a layer
 literal, or `all` (`select` inside braces). Everything else — bare type selectors,
 `project(...)`, a `context` line — is a pure constraint, whose denotation is
 the whole index and which therefore only ever narrows what an anchor

@@ -177,7 +177,7 @@ file(g"*.go")       // all Go files
 hide(g"*_test")     // leave out test symbols
 ```
 
-Glob strings work in every name position: bare selectors, `func()`/`file()`/`mod()`/... (in both selector and filter mode), `hide()`, and `filter("exact_name", ...)`/`filter("compound_name", ...)`.
+Glob strings work in every name position: bare selectors, `func()`/`file()`/`mod()`/... (in both selector and filter mode), `any()` and `hide()`.
 
 **Matching rules:**
 
@@ -307,9 +307,9 @@ matches either, `X { A ; B }` two children that conjoin
 
 Every query group — a *component*: one or more top-level statements with
 their nested scopes, joined by label references — must contain at least one
-**anchor**: a name, a name filter (`filter("exact_name"/"compound_name", …)`),
+**anchor**: a name (`"foo"`, `g"foo*"`, `func("foo")`),
 `search(...)`, `loc(...)`, a layer literal, or `all`. A group made only of constraints
-(`func`, `project(...)`, `filter("type", ...)`) cannot produce anything on its
+(`func`, `project(...)`, `package(...)`) cannot produce anything on its
 own and is rejected with a hint instead of silently returning an empty result.
 
 ### Sources: `where`, `union`, `all`, `quiet` {#sources}
@@ -326,7 +326,7 @@ five:
 | `all` | the whole index (top level only) |
 
 Every other term — a name, a type word, `project(...)`, `package(...)`,
-`filter(...)`, `not …` — is a **test**: something true or false of one
+`not …` — is a **test**: something true or false of one
 candidate.
 
 **A source is followed by `where` and the tests that filter it.**
@@ -421,7 +421,6 @@ write:
 | `any(type)`, `any(project)`, `any(package)`, `any(relationship)` | Cancel the setting of that kind (see [context](#context)) |
 | `project("name")` | Only include symbols from a specific project |
 | `package("path")` | Only include symbols strictly under a package path |
-| `filter("kind", "value")` | Generic filter (see below) |
 | `func` (no name) | Only include function symbols |
 | `type` (no name) | Only include type symbols |
 | `data` (no name) | Only include data symbols |
@@ -431,20 +430,15 @@ write:
 | `mod` (no name) | Only include module symbols |
 | `file` (no name) | Only include file symbols |
 | `dir` (no name) | Only include directory symbols |
-| `any` (no name) | Include every symbol type (replaces, for its statement, a type a `context` line holds) |
 
 > **Note:** Type selectors like `func` behave differently based on arguments:
 > - Without a name (`func`) → **Filter**: constrains the statement it is written in to that type, and no other statement
 > - With a name (`func("foo")`) → **Selector**: one branch of its statement, carrying its own type
-> - `any` is the member of this family that constrains no type — the same two
->   forms apply to it (`any` filters, `any("foo")` selects)
+> - `any("foo")` is the name at every type; `any` always takes its argument
 > - `all where func` enumerates all functions (budget-bounded)
 >
-> The old `filter="true"/"false"` argument was a manual query-plan toggle and has
-> been **removed** (queries using it fail to parse with a migration hint): the
-> engine now plans execution from measured cardinality. Use `all where …` where you
-> wrote `filter="false"`; for namespace scoping (`mod("x", filter="true") "name"`)
-> use composition (`mod("x") { has "name" }`) or `filter("compound_name", "x")`.
+> For namespace scoping use composition (`mod("x") { has "name" }`), a dotted
+> name (`"x.name"`) or a glob (`g"x.*"`).
 
 ### Modifiers
 
@@ -492,13 +486,13 @@ expression beside it. A bare newline still terminates the
 statement; newlines are allowed inside parentheses.
 
 **What may appear in an expression.** Predicate verbs only: name patterns,
-type selectors (bare or named), `project(...)`, `package(...)`,
-`filter(...)`. Everything else is rejected with a hint:
+type selectors (bare or named), `project(...)`, `package(...)`.
+Everything else is rejected with a hint:
 traversal modes (`unnest`, `nested`), `hide( … )`, `unhide( … )`, `any(type)`
 and labels are not
 predicates; `search(...)`, `loc(...)`, layer literals, label uses and `all`
-are [sources](#sources), joined with `union` and filtered with `where`; bare
-`any` and `select` constrain nothing; `forced` is a
+are [sources](#sources), joined with `union` and filtered with `where`;
+`select` constrains nothing; `forced` is a
 word of its statement, written beside the expression (`forced "a" or "b"`).
 Inside an expression a verb contributes only its predicate — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
@@ -676,12 +670,12 @@ accepts every type.
 
 To hold a type for every statement of a block, write it on a
 [`context` line](#context) in its braces. A statement that writes its own
-type replaces it for itself, and bare `any` is any type there; the
+type replaces it for itself, and `any(type)` is any type there; the
 statements below are held to the line again:
 
 ```askl
 data { context data; { "bar" } }        /* both inner statements are data too */
-data { context data; any { "bar" } }    /* the middle one is any type; bar is data */
+data { context data; any(type) { "bar" } }    /* the middle one is any type; bar is data */
 ```
 
 ### Statements without a relationship word
@@ -1176,18 +1170,28 @@ nested { "data_d" }     /* func_a */
 > braces holds one for every statement of them), and modes do not combine:
 > the last one written wins.
 
+**A mode chooses what a listing shows, never what a relationship means.** It
+acts on a statement that *lists* — one that names nothing and does not lie
+between two statements that name something. On a statement that is matched
+(it names something, or lies between two that do) a mode changes nothing,
+and its lines mean what their words mean: `has` is containment at any depth.
+
+```askl
+dir("dir_root") { has file { has "data_d" } }          /* the file between them */
+dir("dir_root") { has nested file { has "data_d" } }   /* the same: the file is matched, not listed */
+```
+
 ### any (Any Symbol Type)
 
 `any` is the type verb that constrains **no** type. It behaves exactly like
 `func`, `data` or `mod` — the same two forms — except that the type it asks
 for is "all of them".
 
-**Bare `any`** is a filter. A scope with no type word already accepts every
-type, so its one job is to replace, for its own statement, a type a
-[`context` line](#context) holds:
+`any` always takes its argument. To drop, for one statement, a type a
+[`context` line](#context) holds, write `any(type)` on it:
 
 ```askl
-data { context data; any { "bar" } }   /* the middle statement matches all types, not just data */
+data { context data; any(type) { "bar" } }   /* the middle statement matches all types, not just data */
 ```
 
 **`any("name")`** is a selector, and matches that name at whatever type carries
@@ -1200,10 +1204,7 @@ any(g"ioctl_*")            /* globs work here as anywhere else */
 func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 ```
 
-> **Note:** bare `any` denotes the whole index, so — like bare `func` — it is a
-> constraint rather than a reason for a statement to exist: `any` on its own is
-> rejected by the [anchor rule](/docs/design/planning/#anchors). Use `all`
-> to enumerate.
+> **Note:** `any` with no argument is an error. Use `all` to enumerate.
 
 ## Generic Verbs
 
@@ -1221,7 +1222,7 @@ with a truncation warning.
 all                                       /* Everything visible, budget-bounded */
 all where func                            /* All functions, budget-bounded */
 all where project("linux")                /* Everything in project linux, budget-bounded */
-all where filter("compound_name", "test") /* Everything under namespace test */
+all where g"test.*"                       /* Everything under namespace test */
 ```
 
 `all` stands at top level only. A statement in braces already starts from
@@ -1235,7 +1236,7 @@ what its parent relates to, so it writes its tests alone:
 
 Inside braces the same word is spelled `select`: it makes the statement it
 is written on binding and constraining, and enumerates what that statement's
-filters allow, budget-bounded, as in `"foo" { filter("type", "dir") select }`.
+filters allow, budget-bounded, as in `"foo" { dir select }`.
 At top level the form is [`all where …`](#all).
 
 ### Name selection (quoted strings)
@@ -1262,26 +1263,6 @@ loc("drm_drv.c", 120) { func }       /* what does this line's code call? */
 
 The path is a string; the line is a bare integer ≥ 1 — `loc("main.c", "42")` is rejected.
 
-### filter (Generic Filter)
-
-A generic filter verb supporting multiple filter kinds.
-
-```askl
-filter("type", "func") "main"       /* Constrain a name search to functions */
-all where filter("type", "func")    /* All functions (type filter after where) */
-filter("compound_name", "main")     /* Namespace/compound-name anchor */
-filter("exact_name", "/src/main.go") /* Exact-name anchor */
-```
-
-**Filter kinds:**
-- `"type"`: Filter by symbol type (`"func"`, `"type"`, `"data"`, `"macro"`, `"field"`, `"method"`, `"mod"`, `"file"`, `"dir"`)
-- `"compound_name"`: Filter by compound name pattern (token matching)
-- `"exact_name"`: Filter by exact symbol name
-
-`filter` takes no named argument. A type filter may stand on a
-[`context` line](#context) (`context filter("type", "func")`); a name filter
-is a name, and a name cannot.
-
 ### hide (Leave Out) {#hide}
 
 `hide(E)` leaves out what `E` selects. **Written on a statement it covers
@@ -1300,8 +1281,7 @@ Inside `hide( … )` stand the tests a statement writes — a name, a glob, a
 type word, `project(…)`, `package(…)` — joined with `and`, `or`, `not`.
 What a name hides is what the name selects: `hide("foo")` hides the symbols
 whose **leaf** is `foo`, as `not "foo"` does, so `"foo.bar" hide("foo")`
-keeps `foo.bar`; the label `foo` anywhere in a dotted name is
-`filter("compound_name", "foo")`. A plain string stays literal, so a
+keeps `foo.bar`. A plain string stays literal, so a
 wildcard needs a glob: `hide(g"kl*" and package("k8s.io/klog"))`.
 
 `hide(E)` holds no kind: hidings add up, on one statement, on one line, on
@@ -1718,24 +1698,33 @@ label("handlers") "handler" {}
 
 ### Ordering: labels reference earlier statements
 
-A label may only be referenced from a **later** top-level statement:
-the statement that defines the label must come earlier in the query
-(statements are separated by `;` or a newline). For a label consumed
-by a layer-creating verb — e.g. a `@label` referenced inside a
-`layer { … }` block's ephemeral operations — this is enforced at parse
-time: a same-statement or forward reference is rejected, with a hint to
-split the query with `;` so the labelled statement comes first.
+A label is used only by the top-level statements **after** the one that
+defines it (statements are separated by `;` or a newline). A statement in
+braces is as late as its top-level statement. This holds for every label:
+a `#x` or `use("x")`, and a `@x` inside a `layer { … }` block.
 
 ```askl
 @handlers "handler" {} ; "main" { #handlers }   /* OK — label defined earlier */
 ```
 
+A label a later statement defines is refused:
+
+```text
+label `handlers` is defined by a later statement: a label is used only by the statements after the one that defines it; move that statement before this one, separated by `;`
+```
+
+A label used inside the top-level statement that defines it
+(`func { "a" { @c func } ; #c }`) is refused as **not executable yet**: the
+engine cannot run it today, which may change.
+
+```text
+label `c` is defined in this same statement: a label used inside the statement that defines it is not executable yet; define it in an earlier statement, separated by `;`
+```
+
 The rule exists because top-level statements are the query's only time
-axis: each statement materialises its ephemeral layers atomically
-against the visibility left by earlier statements, and **nesting does
-not sequence materialisation** — everything inside one statement runs
-against the same pre-statement state, so only an earlier statement's
-label names a selection that is guaranteed complete.
+axis: each statement runs to its answer before the next starts, so an
+earlier statement's label names a set that is complete and fixed; a label
+is never narrowed by the statements that use it.
 
 ## Shortcuts
 
