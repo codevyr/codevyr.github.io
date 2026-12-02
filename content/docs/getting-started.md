@@ -109,6 +109,16 @@ query; in braces it is the statements of the braces, so `"main" { context
 hide(package("builtin")) }` hides from what `main` calls. A line can also set
 a project, a type or a relationship — see [context](/docs/syntax/#context).
 
+What is hidden is not found, not even by its name. To show it again, write
+`unhide` — on one statement, or on a `context` line for a block:
+
+```askl
+context hide(package("builtin"))
+
+"len" unhide                                   /* builtin's len after all */
+"main" { context unhide(package("builtin")) }  /* what main calls, builtin included */
+```
+
 ## Practical Examples
 
 ### Example 1: Explore Main Functions

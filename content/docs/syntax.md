@@ -417,6 +417,8 @@ write:
 | Verb | Description |
 |------|-------------|
 | `hide(E)` | Leave out what `E` selects: on a statement, from that statement; on a `context` line, from every statement of its block (see [hide](#hide)) |
+| `unhide(B)`, `unhide` | Show again what `B` selects (bare: everything) of what is hidden farther out, on a statement or for a block (see [unhide](#unhide)) |
+| `any(type)`, `any(project)`, `any(package)`, `any(relationship)` | Cancel the setting of that kind (see [context](#context)) |
 | `project("name")` | Only include symbols from a specific project |
 | `package("path")` | Only include symbols strictly under a package path |
 | `filter("kind", "value")` | Generic filter (see below) |
@@ -492,7 +494,8 @@ statement; newlines are allowed inside parentheses.
 **What may appear in an expression.** Predicate verbs only: name patterns,
 type selectors (bare or named), `project(...)`, `package(...)`,
 `filter(...)`. Everything else is rejected with a hint:
-traversal modes (`unnest`, `nested`), `hide( … )` and labels are not
+traversal modes (`unnest`, `nested`), `hide( … )`, `unhide( … )`, `any(type)`
+and labels are not
 predicates; `search(...)`, `loc(...)`, layer literals, label uses and `all`
 are [sources](#sources), joined with `union` and filtered with `where`; bare
 `any` and `select` constrain nothing; `forced` is a
@@ -1307,11 +1310,53 @@ first. `not E` and `hide(E)` are two mechanisms: `not E` is a test in the
 filter of the one statement it is written on, beside its other tests (see
 [Boolean Operators](#boolean-operators)).
 
+**Hiding comes before selecting.** What is hidden is not found by any
+statement it covers, not even by its name: under a top-level
+`context hide(package("fmt"))`, `"Sprintf"` is the Sprintf of every other
+package. A statement that finds nothing because of a hiding gives an empty
+answer, not an error. Hiding is local to its statement or block and says
+nothing about the drawing: a symbol that one block hides and another
+statement selects is in the answer, with every line the index has between it
+and the other symbols shown.
+
+#### unhide (Show Again) {#unhide}
+
+`unhide(B)` shows again what `B` selects of what is hidden farther out; a
+bare `unhide` shows again everything hidden farther out. It follows the same
+rule as `hide`: **on a statement it covers that statement only, on a
+`context` line every statement of its block**. It matches by set, of any
+kind — `klog` out of a hidden `package("k8s.io")` — and it never selects.
+
+```askl
+context project("kueue") hide(package("fmt") or package("os"))
+
+"main" {
+  "setupControllers" { context unhide(package("os")) }        /* os again below it: os.Exit */
+  "setupScheduler"   { context hide(package("k8s.io/klog")) }  /* and klog hidden too */
+}
+```
+
+```askl
+context hide(package("fmt"))
+"Sprintf" unhide                 /* finds fmt's Sprintf: shown again for this statement */
+```
+
+**Depth is the only order.** An `unhide` shows again what is hidden at a
+smaller depth — on the `context` lines of the blocks around it, and, for a
+statement's own `unhide`, on the lines of its own block — and a `hide`
+nearer in hides again. A `hide` and an `unhide` at one depth (one line, the
+lines of one block, the words of one statement) do not meet: to hide a
+package except part of it in one place, say so in the hiding,
+`hide(package("k8s.io") and not package("k8s.io/klog"))`.
+
+A top-level `context unhide` is refused: nothing is hidden outside the
+query.
+
 ### context (Lines for a Block) {#context}
 
 **Nothing carries by itself.** A word written on a statement — a type, a
-project, a package, a relationship word, a limit, a nesting mode, a `hide` —
-acts on that statement only. What holds for a block is written as a line of
+project, a package, a relationship word, a limit, a nesting mode, a `hide`,
+an `unhide` — acts on that statement only. What holds for a block is written as a line of
 its own inside that block: a `context` line. It holds words a statement
 could write for itself, and they hold for **every statement of its block, at
 every depth**. At the top level the block is the whole query; in braces it
@@ -1381,7 +1426,20 @@ package, a relationship, a limit) are refused, whichever comes first —
 position decides nothing. To look in either of two projects, write one
 setting: `context project("a") or project("b")`. Lines of different kinds
 compose, and hidings add up along the nesting: a `hide` never replaces
-another.
+another (an [`unhide`](#unhide) shows part of it again).
+
+`any(type)`, `any(project)`, `any(package)` and `any(relationship)` cancel
+the setting of their kind: on a `context` line for the block, on a statement
+for that statement. They hold the kind as a setting does, so a nearer line
+of the kind replaces them, and a setting and its cancellation in one block
+are two settings of one kind:
+
+```askl
+"main" {
+  context func
+  { context any(type) }          /* main's callees are functions; theirs, anything */
+}
+```
 
 ```askl
 context project("myproject")
