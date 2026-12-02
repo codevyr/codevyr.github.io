@@ -78,19 +78,21 @@ Find what functions call `cli.Run`:
 
 This shows all functions that call `cli.Run`.
 
-### Filtering with ignore
+### Leaving things out with hide
 
 Remove uninteresting functions from results:
 
 ```askl
-ignore("builtin") "main"
+"main" hide(package("builtin"))
 ```
 
-This finds all "main" functions but ignores any with "builtin" in their name.
-(The ignore filter and the name live in one statement — a statement made
+This finds all "main" functions but leaves out those in the `builtin`
+package. A word acts on the statement it is written on, and on no other:
+`"main" hide(package("builtin")) { }` hides nothing from what `main`
+calls. (The hiding and the name live in one statement — a statement made
 *only* of filters has nothing to select and is rejected with a hint.)
 
-#### Hiding for the Whole Query (context)
+#### Hiding for a Block (context)
 
 Make a hiding apply to every statement of the query with a `context` line:
 
@@ -101,9 +103,11 @@ context hide(package("builtin")) hide(package("test"))
 "cli.Run"
 ```
 
-A `context` line holds for every statement of the query, wherever it stands —
-before the statements or after them. It can also set a project, a type or a
-relationship for the whole query — see [context](/docs/syntax/#context).
+A `context` line holds for every statement of its block, wherever it stands —
+before the statements or after them. At the top level the block is the whole
+query; in braces it is the statements of the braces, so `"main" { context
+hide(package("builtin")) }` hides from what `main` calls. A line can also set
+a project, a type or a relationship — see [context](/docs/syntax/#context).
 
 ## Practical Examples
 
@@ -123,13 +127,13 @@ Shows all `main` functions and what they call.
 
 1. Begin with basic function searches: `main`, `init`, `New`
 2. Add scopes gradually to explore dependencies
-3. Use `ignore` to reduce noise
+3. Use `hide` to reduce noise
 
 ### 🔍 Effective Filtering
 
 - **Package-level**: `package.Function`
 - **Multiple terms**: `user.Create` (must contain both "user" and "Create")
-- **Ignore patterns**: `ignore("builtin")` to skip built package
+- **Hiding**: `context hide(package("builtin"))` to skip the built-in package
 
 ### 📊 Reading Results
 
@@ -141,7 +145,7 @@ Shows all `main` functions and what they call.
 - **Warnings**: ``too many results in `…`: this part of the graph is
   incomplete`` means the quoted statement matched more than the engine
   would enumerate — narrow it with a name, glob, type filter,
-  `ignore(...)`, or `project(...)`
+  `hide(...)`, or `project(...)`
 - **More references / More instances**: a node popup showing one of these
   sections means the node has more edges or file locations than one
   response carries — click to page them in; the graph itself is complete
@@ -151,7 +155,7 @@ Shows all `main` functions and what they call.
 Once you're comfortable with basic queries:
 
 1. **Experiment** with complex nested scopes
-2. **Combine** multiple filters and ignore patterns
+2. **Combine** multiple filters and hidings
 3. **Explore** the interactive graph features
 4. **Share** interesting queries with your team
 
@@ -160,7 +164,7 @@ Once you're comfortable with basic queries:
 ### 🆘 Common Issues
 
 **Q: My query returns too many results**
-A: Add more specific filters or use `ignore` to reduce noise. Each
+A: Add more specific filters or use `hide` to reduce noise. Each
 command is capped at 100 symbols by default (`truncated` in the
 response); a statement that overflows the engine's discovery cap also
 carries an "incomplete" warning telling you to narrow it

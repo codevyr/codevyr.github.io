@@ -66,8 +66,8 @@ $$c \;=\; \langle v_1 \rangle \,\triangleright\, \langle v_2 \rangle \,\triangle
 
 \(\triangleright\) merges per verb *tag*, and each tag hardcodes one of two
 behaviours: **override** — a verb replaces one with the same tag that was
-*carried* into the statement (a child's `project("b")` under a parent's
-`project("a")`), or
+held for the statement's block by a `context` line (a statement's
+`project("b")` in braces whose `context project("a")` line holds `a`), or
 **accumulate** — both survive (`search("a") union search("b")`, or filters of
 different kinds). Within one statement two terms of one kind — name, type,
 project, package, relationship — are refused (`project("a") project("b")`
@@ -75,9 +75,11 @@ is an error that offers `or` and `and`), so override never happens between a
 statement's own terms. This is the algebra of record update (Z notation's
 function override): **associative**, so the fold needs no parentheses,
 but **not commutative**, since override gives the later verb
-precedence — between what is carried and what is written; a statement's
+precedence — between what a `context` line holds and what is written; a statement's
 own terms commute, since no two of them are of one kind, and so do
-`context` lines, since no two of them set one kind. \(H(c)\) hashes per-verb inputs in source order
+`context` lines of one block, since no two of them set one kind. Nothing
+else reaches a statement from around it: a word written on a statement acts
+on that statement only. \(H(c)\) hashes per-verb inputs in source order
 ([layer-keys §4](/docs/design/layer-keys/#command-hash)). The adopted
 [filter-expressions design](/docs/design/filter-expressions) codifies
 this per-tag table into a single law — a record of per-dimension
@@ -458,8 +460,8 @@ each needs at least one **anchor**, otherwise the query is rejected
 with a hint.
 
 A `context` line is non-binding *by construction*, not by inspection: its
-words are installed on the query's command, and it keeps none of its own
-— not even the ones it inherited. That matters once a query has more
+words are installed on its block, and it keeps none of its own — not even
+the ones the blocks around it hold. That matters once a query has more
 than one `context` line, since each is built with the others before it
 already in effect; without the rule a later line would carry the earlier
 one's constraints and read as a constraint-only component, failing the

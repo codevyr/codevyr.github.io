@@ -18,6 +18,17 @@ weight: 107
 > juxtaposition, §7 builder checks, §8, §9 last paragraph), the
 > [syntax reference](/docs/syntax/#one-expression-per-kind) holds.
 
+> **Changed by nothing carries by itself (2026-12).** A word written on a
+> statement acts on that statement only; what holds for a block is written
+> on a [`context` line](/docs/syntax/#context) inside it, and holds for every
+> statement of the block at any depth, not for the owner of the braces. The
+> cascade of §4 now holds between what a `context` line holds for a block and
+> a statement's own term of a kind (for that statement only), and between a
+> nearer line and a farther one; hidings (`hide(E)`) add up along the
+> nesting, and a `not E` is a test of its own statement. Where this page
+> speaks of what flows into a scope (§1, §4, §5, §8), the syntax reference
+> holds.
+
 **Status: adopted 2026-08-22 and implemented in the engine that week** —
 the slot cascade, `or`/`and`/`not` with parentheses, the positive
 `package(...)` filter and typed arguments all shipped; the
@@ -61,9 +72,9 @@ merge**, not conjunction. The aspects:
 | Aspect | Verbs | Merge law | Inheritance |
 |---|---|---|---|
 | **predicate** | filters and anchors | this page | this page |
-| **relationship** | `has`, `refs`, `declares`, `holds`, `calls`, `writes`, `takes` | one expression per statement | opt-in ([`inherit(relationship)`](/docs/syntax/#inherit)) |
-| **traversal mode** | `unnest`, `nested` | override | none |
-| **bindings** | `@x`, `@@x`, `#x`, `label` | accumulate | opt-in (`@@`) |
+| **relationship** | `has`, `refs`, `declares`, `holds`, `calls`, `writes`, `takes` | one expression per statement | a [`context` line](/docs/syntax/#context) |
+| **traversal mode** | `unnest`, `nested` | override | a `context` line |
+| **bindings** | `@x`, `#x`, `label` | accumulate | none |
 | **execution environment** | `context`, `layer`, ephemeral verbs | own rules | own rules |
 
 The predicate is the only truth-valued aspect, and **`and` and `not`
@@ -230,20 +241,21 @@ becomes pressing, a dedicated reset verb is the answer. (The
 never-implemented `scope(isolated=)` stub that once held that place has
 been removed.)
 
-## 6. `not` everywhere; `ignore` retires {#not-and-ignore}
+## 6. `not` everywhere; `hide` for a block {#not-and-ignore}
 
 `not` applies to any predicate atom or parenthesised predicate group:
 
-- `not "foo"` ≡ `ignore("foo")` on a simple name
-- `not (g"mlx5_*" and package("drivers/net"))` ≡
-  `ignore(g"mlx5_*", package="drivers/net")` — which is what promoted
-  the package test to a first-class positive filter, `package(...)`, a
-  uniformity win on its own.
+- `not "foo"` excludes the symbols whose leaf is `foo`;
+- `not (g"mlx5_*" and package("drivers/net"))` excludes the `mlx5_*`
+  symbols of one package — which is what promoted the package test to a
+  first-class positive filter, `package(...)`, a uniformity win on its own.
 
-`ignore` stays, and not as an alias: `ignore("x")` excludes on any path
-*label* `x` — `"foo.bar" ignore("foo")` is empty — where `not "x"`
-negates the leaf name only. The two coincide on simple names, which is
-why they read as aliases.
+`not E` is a test of the one statement it is written on. What a block
+leaves out is [`hide(E)`](/docs/syntax/#hide) on a `context` line of it
+(and on a statement, `hide(E)` covers that statement alone); a hidden name
+is what the name selects, its leaf: `"foo.bar" hide("foo")` keeps
+`foo.bar`, and the label `foo` anywhere in a dotted name is
+`filter("compound_name", "foo")`.
 
 **Closed-world honesty.** Negation is evaluated per dimension against
 everything indexed: `not func` matches methods — and macros, files,
@@ -383,7 +395,7 @@ Two invariants make the compilation total:
 - **No `false`, by construction.** In the IR, an absent filter means
   *no constraint*, disjunction widens to it, and negation of it is
   itself — there is no representation of *matches nothing*. Sound
-  today only because `ignore` never negates an absent filter. Under
+  only because no exclusion ever negates an absent filter. Under
   general `not`, the rule is: every atom admitted into a compound
   expression must compile to a concrete filter (checked at
   classification), so `Not` and `Or` never meet the absent case inside

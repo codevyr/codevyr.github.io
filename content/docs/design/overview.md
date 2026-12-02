@@ -118,14 +118,15 @@ page that owns it.
   statements.
 - **command** — the verb bag of one substatement: at most one expression
   of each kind (name, type, project, package, relationship), plus what
-  its block carries, which its own term of a kind replaces
+  the `context` lines of its block hold, which its own term of a kind
+  replaces for it
   ([Queries and their Meaning](/docs/design/semantics)).
   Filters, predicates, and cache hashes are per-command.
 - **verb** — the generic execution unit inside a command: `search(...)`,
   `project(...)`, `func(...)`. What a verb contributes varies — a
   filter, layer content, or both.
 - **filter** — a constraint on rows that a command carries alongside its
-  content verbs: `project("linux")`, a type constraint, `ignore(...)`.
+  content verbs: `project("linux")`, a type constraint, `hide(...)`.
   A command's filters are combined into a single predicate \(F_c\), a
   tree of leaves under And/Or/Not nodes, and "the command's filter" means
   that composite
