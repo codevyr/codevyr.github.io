@@ -67,7 +67,7 @@ $$c \;=\; \langle v_1 \rangle \,\triangleright\, \langle v_2 \rangle \,\triangle
 \(\triangleright\) merges per verb *tag*, and each tag hardcodes one of two
 behaviours: **override** — a verb replaces one with the same tag that was
 *carried* into the statement (a child's `project("b")` under a parent's
-`project("a")`; a later preamble's term over an earlier one's), or
+`project("a")`), or
 **accumulate** — both survive (`search("a") union search("b")`, or filters of
 different kinds). Within one statement two terms of one kind — name, type,
 project, package, relationship — are refused (`project("a") project("b")`
@@ -75,9 +75,9 @@ is an error that offers `or` and `and`), so override never happens between a
 statement's own terms. This is the algebra of record update (Z notation's
 function override): **associative**, so the fold needs no parentheses,
 but **not commutative**, since override gives the later verb
-precedence — between what is carried and what is written, and between
-preambles; a statement's own terms commute, since no two of them are of
-one kind. \(H(c)\) hashes per-verb inputs in source order
+precedence — between what is carried and what is written; a statement's
+own terms commute, since no two of them are of one kind, and so do
+`context` lines, since no two of them set one kind. \(H(c)\) hashes per-verb inputs in source order
 ([layer-keys §4](/docs/design/layer-keys/#command-hash)). The adopted
 [filter-expressions design](/docs/design/filter-expressions) codifies
 this per-tag table into a single law — a record of per-dimension
@@ -451,25 +451,25 @@ circular dependency. The weakness rule is ready for it.)
 A **component** is one or more statements connected by label
 references — the unit at which a query is asked whether it wants
 anything. A binding component wants results; a non-binding one is
-structure or directive. `preamble project("ucx")` is non-binding — it
+structure or directive. `context project("ucx")` is non-binding — it
 configures the query. `{{}}` is non-binding structure. Non-binding
 components are silently empty; binding ones must be *satisfiable*:
 each needs at least one **anchor**, otherwise the query is rejected
 with a hint.
 
-A directive is non-binding *by construction*, not by inspection: its
-verbs are installed on the global command, and it keeps none of its own
-— not even the ones it inherited. That matters once a query opens more
-than one preamble, since each is parsed with its predecessors already in
-effect; without the rule a later directive would carry the earlier one's
-constraints and read as a constraint-only component, failing the
+A `context` line is non-binding *by construction*, not by inspection: its
+words are installed on the query's command, and it keeps none of its own
+— not even the ones it inherited. That matters once a query has more
+than one `context` line, since each is built with the others before it
+already in effect; without the rule a later line would carry the earlier
+one's constraints and read as a constraint-only component, failing the
 satisfiability check it is not subject to.
 
 An **anchor** is a verb that can produce instances on its own: a name
 pattern, a name filter (`filter("exact_name", …)`,
 `filter("compound_name", …)`), `search(...)`, `loc(...)`, a layer
 literal, or `all` (`select` inside braces). Everything else — bare type selectors,
-`project(...)`, `preamble` — is a pure constraint, whose denotation is
+`project(...)`, a `context` line — is a pure constraint, whose denotation is
 the whole index and which therefore only ever narrows what an anchor
 produced. A component of pure constraints denotes nothing worth
 materialising, which is why it is rejected rather than answered.

@@ -90,25 +90,20 @@ This finds all "main" functions but ignores any with "builtin" in their name.
 (The ignore filter and the name live in one statement — a statement made
 *only* of filters has nothing to select and is rejected with a hint.)
 
-#### Global Ignore (Preamble)
+#### Hiding for the Whole Query (context)
 
-Make ignore rules apply to all queries in your session using scope syntax:
+Make a hiding apply to every statement of the query with a `context` line:
 
 ```askl
-preamble {
-    ignore("builtin")
-    ignore("test")
-}
+context hide(package("builtin")) hide(package("test"))
 
 "main"
 "cli.Run"
 ```
 
-A preamble applies to the statements that **follow** it, so putting one at the
-top of a query filters the whole thing. You can also use single-line syntax:
-`preamble ignore("builtin") ignore("test")`. A query may open more than one
-preamble — see [preamble](/docs/syntax/#preamble-global-configuration) for
-re-scoping mid-query.
+A `context` line holds for every statement of the query, wherever it stands —
+before the statements or after them. It can also set a project, a type or a
+relationship for the whole query — see [context](/docs/syntax/#context).
 
 ## Practical Examples
 

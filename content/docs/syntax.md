@@ -456,7 +456,7 @@ write:
 | `holds` | The statement is reached by what a slot holds (`⇢`) |
 | `calls`, `writes`, `takes` / `reads` | `refs`, narrowed to the references that state that role |
 | `inherit(relationship)`, `inherit(type)` | Carry the statement's relationship word, or its type, to the statements below |
-| `preamble` | Apply subsequent verbs to every statement that follows |
+| `context` | A line whose words hold for every statement of the query |
 | `label("name")` / `@name` | Label this statement for reuse |
 | `unnest` | List every descendant, folded symbols included |
 | `nested` | List exactly one structural level |
@@ -1236,7 +1236,7 @@ data inherit(type) { { "bar" } }                          /* both inner scopes a
 - With nothing to carry it changes nothing: `"foo" inherit(type) { }` is
   `"foo" { }`.
 - It copies words onto statements that exist. It never adds a hop.
-- A [preamble](#preamble-carries) carries what it writes without being told
+- A [`context` line](#context-carries) holds what it writes without being told
   to.
 
 The kind is one of two bare words, and the errors name them:
@@ -1344,112 +1344,110 @@ is `not (g"kl*" and package("k8s.io/klog"))` — see
 [Boolean Operators](#boolean-operators). Like all exclusions, ignores
 accumulate and inherit into nested scopes.
 
-### preamble (Global Configuration)
+### context (Lines for the Whole Query) {#context}
 
-Applies verbs to the global scope, affecting all subsequent statements. Use scope syntax `{ }` to group multiple preamble verbs across lines:
-
-```askl
-preamble {
-    ignore("builtin")
-    ignore("test")
-}
-
-"main"  /* This and all following queries ignore builtin and test */
-```
-
-Single-line syntax also works, but every verb must be on the `preamble` line —
-a newline ends the statement, so verbs on the next line form a statement of
-their own rather than joining the directive:
+A `context` line holds words a statement could write for itself — a type, a
+project, a package, a relationship, a limit, nesting — and they hold for
+**every statement of the query, at every depth**. Several kinds may stand on
+one line, and `hide( … )` leaves out what it names:
 
 ```askl
-preamble ignore("builtin") ignore("test")
+context project("kueue") hide(package("fmt") or package("k8s.io/klog"))
+
+"main" { "Run" { } }   /* this and every other statement: kueue, without fmt and klog */
 ```
 
-#### A preamble carries what it writes {#preamble-carries}
+A `context` line is a line of its own at the top level; it may stand anywhere
+among the statements, before them or after them, and holds for all of them.
+Its words follow `context` on the same line: a newline ends it, so words on
+the next line form a statement of their own.
+
+#### A context line holds what it writes {#context-carries}
 
 In a statement, a relationship word and a type word stay in that statement
-unless [`inherit(...)`](#inherit) carries them. A preamble is not a statement
-and has no braces of its own, so what it writes is written for **every
-statement after it, at every depth**, with no `inherit(...)` (a relationship
+unless [`inherit(...)`](#inherit) carries them. A `context` line is not a
+statement and has no braces of its own, so what it holds is written for
+**every statement, at every depth**, with no `inherit(...)` (a relationship
 word for every statement in braces: a top-level statement is reached from
 nothing):
 
 ```askl
-preamble has
+context has
 file("/main.go") { func { } }    /* func and the statement below it are reached by containment */
+```
 
-preamble func
+```askl
+context func
 "main" { { } }                   /* main's callees and theirs, functions only */
 ```
 
-A statement that writes its own type replaces the preamble's from there
-down, and one that writes its own relationship word is reached by it,
-exactly as either replaces one carried by `inherit(...)`.
+A statement that writes its own type replaces the line's for itself and the
+statements below it, and one that writes its own relationship word is reached
+by it, exactly as either replaces one carried by `inherit(...)`.
 
-#### A preamble is a directive, not a statement
+#### One setting of each kind; hidings add up
 
-A preamble configures the query; it never produces rows of its own. Three
-consequences follow, and each is an error rather than a silent surprise.
-
-**It takes constraints and directives, not selectors.** `project(...)`,
-`ignore(...)`, `filter(...)` — including the name filters, which scope every
-statement — bare type selectors, relationship words and modifiers like `unnest` or `nested` all belong here. A
-selecting term does not: it would be applied to every statement rather than
-selecting anything of its own.
+One setting of each kind holds for the whole query. Two `context` lines that
+both set a project (or a type, a package, a relationship, a limit) are
+refused, whichever comes first — position decides nothing. To look in either
+of two projects, write one setting: `context project("a") or project("b")`.
+Lines of different kinds compose:
 
 ```askl
-preamble project("myproject") "main"   /* error: a preamble cannot select */
-
-preamble project("myproject")          /* write it as its own statement */
+context project("myproject")
+context hide(package("test"))          /* both hold for every statement */
 "main"
 ```
 
-**It takes no label plumbing.** A label names *one* statement's result set, and
-"every statement" is not one result set — so neither `@name` nor `#name` has
-anything here to name or to read. Labels belong on the statements a preamble
-configures:
+`hide(E)` holds no kind: hidings add up, on one line or on several, and a
+second `hide` never replaces the first. Inside `hide( … )` stand the tests a
+statement writes — a name, a glob, a type word, `project(…)`, `package(…)` —
+joined with `and`, `or`, `not`. `hide` stands on a `context` line only.
+
+To span two projects in one query, give each statement its own project: a
+statement's own word replaces the setting for that statement and the
+statements in its braces.
 
 ```askl
-preamble @lib                          /* error: a preamble is not a statement */
+project("ucx") dir("cuda_ipc") { func { g"cuMemcpy*" } }
 
-preamble project("myproject")          /* label the statement instead */
+project("linux") "drm_xe_vm_bind"
+```
+
+#### A context line is not a statement
+
+A `context` line configures the query; it never produces rows of its own.
+What follows from that is an error rather than a silent surprise:
+
+**It takes no names or sources.** A name (`"main"`, `func("main")`, a glob)
+and a source (`#x`, `search(…)`, `loc(…)`, `all`) are what a statement starts
+from; on a `context` line they would have nothing of their own to select.
+
+```askl
+context project("myproject") "main"    /* error: a name cannot be put in a context */
+
+context project("myproject")           /* write it as its own statement */
+"main"
+```
+
+**It takes no labels.** A label names *one* statement's result set, and
+"every statement" is not one result set. Labels belong on the statements a
+`context` line holds for:
+
+```askl
+context @lib                           /* error: a context line is not a statement */
+
+context project("myproject")           /* label the statement instead */
 func("main") @lib
 #lib { }
 ```
 
-**It must be top level.** Inside a scope, "applies to every statement" has no
-reading, so a nested `preamble` is rejected instead of being quietly narrowed to
-the block. A `preamble` inside another `preamble` is refused for the same
-reason: the outer one already covers every statement.
+**It takes no `not E`.** `not E` is a test of the statement it is written on;
+what is left out of every statement is `hide(E)`.
 
-#### Preambles may repeat, and apply forward
-
-A preamble is not a header, so nothing caps how many a query opens or where
-they sit among the top-level statements. **Each one configures the statements
-that follow it** — so a second preamble re-scopes the rest of the query, which
-is how a single query spans two projects:
-
-```askl
-preamble project("ucx")
-dir("cuda_ipc") { func { g"cuMemcpy*" } }
-
-preamble project("linux")              /* everything below is Linux */
-"drm_xe_vm_bind"
-```
-
-Separate preambles write separate parts of the same global command, so
-directives on different dimensions **accumulate**:
-
-```askl
-preamble project("myproject")
-preamble ignore("test")                /* both apply from here on */
-"main"
-```
-
-A later preamble's term **replaces** an earlier preamble's of the same kind —
-`preamble project("a"); preamble project("b")` looks in `b`; one preamble
-holds one expression of each kind, like any statement. A trailing preamble
-with no statement after it configures nothing, and is harmless.
+**It has no braces, and stands at the top level.** `context { … }` and a
+`context` line inside braces are refused. `context` begins its line: a word
+in front of it is refused rather than lost.
 
 ### project (Project Filter)
 
@@ -1749,8 +1747,8 @@ project("backend") mod("api") { func("Create") }
 ### Exclude Test Code
 
 ```askl
-preamble ignore("test") ignore("mock")
-"main" {{}}  /* Call graph excluding test/mock code */
+context hide(package("test") or package("mock"))
+"main" {{}}  /* Call graph excluding the test and mock packages */
 ```
 
 ### Asking by Relationship

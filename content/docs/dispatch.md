@@ -135,7 +135,7 @@ apart is [asking by relationship](#asking-by-relationship).
 ### Combine with other verbs
 
 ```askl
-preamble ignore("test") ignore("mock")
+context hide(package("test") or package("mock"))
 
 func("vfs_read") {
     field("read") {
@@ -144,7 +144,7 @@ func("vfs_read") {
 }
 ```
 
-From `vfs_read`, through the `read` dispatch, find implementations and their callees — excluding test and mock code.
+From `vfs_read`, through the `read` dispatch, find implementations and their callees — excluding the test and mock packages.
 
 ## Asking by relationship {#asking-by-relationship}
 
