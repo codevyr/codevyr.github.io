@@ -1352,6 +1352,47 @@ package except part of it in one place, say so in the hiding,
 A top-level `context unhide` is refused: nothing is hidden outside the
 query.
 
+#### What the engine says about hiding {#hiding-notices}
+
+Hiding never refuses a query that runs. Where it is the reason for what an
+answer holds, the response's warnings say so, once per statement, and only
+when it is true:
+
+- **A statement that hiding emptied** names the hiding that hid what it
+  would find and offers `unhide` on the statement, and, when the hiding
+  stands farther out than the statement's own braces, the `context` form
+  for its block. It is said only when the statement, run without its hidden
+  set from the rows its parent has, would have found rows, and the hiding
+  left out every one of them:
+
+  ```askl
+  context hide(package("test")); "d"
+  /* `"d"` is empty because `hide(package("test"))` (line 1) hides what it
+     would find: `test.d`. Write `unhide` on it (`"d" unhide`) to find it here */
+  ```
+
+  In braces, under a hiding of an outer block, it adds "or `context
+  unhide("b")` in the braces of `"c"` for every statement there". The
+  name's "matched no symbols" warning then suggests no other spelling:
+  every spelling would be hidden as well.
+- **An `unhide` that reaches nothing** says so: "`unhide("b")` (line 1)
+  shows nothing again: nothing is hidden farther out", or "what it selects is
+  never what `hide(package("test"))` (line 1) hides" when the words tell that
+  the two cannot meet (two packages, neither under the other).
+- **A `hide` on a statement that cannot matter there**, because it hides
+  nothing the statement would find, offers the `context` form in its braces:
+  `"main" hide(package("fmt")) { }` is told "`hide(package("fmt"))` on
+  `"main"` hides nothing `"main"` would find: a word on a statement covers
+  that statement alone. To hide it in its braces, write `"main" { context
+  hide(package("fmt")); … }`".
+- **A general child that lists what a named sibling hides below**: siblings
+  are independent, so in `"main" { "setupProbes" { context
+  hide(package("net/http")) }; { { } } }` the general child lists
+  `setupProbes` and, below it, what `net/http` holds. It is told:
+  "`setupProbes` is also listed by `{ { } }` (line 1), which does not hide
+  `package("net/http")` as `"setupProbes"` does in its braces: write `not
+  "setupProbes"` there".
+
 ### context (Lines for a Block) {#context}
 
 **Nothing carries by itself.** A word written on a statement — a type, a
