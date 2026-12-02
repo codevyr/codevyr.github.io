@@ -64,7 +64,7 @@ merge**, not conjunction. The aspects:
 | **relationship** | `has`, `refs`, `declares`, `holds`, `calls`, `writes`, `takes` | one expression per statement | opt-in ([`inherit(relationship)`](/docs/syntax/#inherit)) |
 | **traversal mode** | `unnest`, `nested` | override | none |
 | **bindings** | `@x`, `@@x`, `#x`, `label` | accumulate | opt-in (`@@`) |
-| **execution environment** | `preamble`, `layer`, ephemeral verbs | own rules | own rules |
+| **execution environment** | `context`, `layer`, ephemeral verbs | own rules | own rules |
 
 The predicate is the only truth-valued aspect, and **`and` and `not`
 exist only inside it**. The relationship aspect has an algebra of its own
@@ -81,7 +81,7 @@ side-effecting always-true primaries. The result is the classic
 `find . -name '*.c' -o -name '*.h' -print` trap (prints only the `.h`
 files). askl keeps non-predicate verbs out of the algebra entirely.
 
-A verb may carry more than one aspect — `label` binds, `preamble` sets
+A verb may carry more than one aspect — `label` binds, `context` sets
 the environment — and inside a compound expression only the predicate
 contribution of a verb is read; its other aspects are suppressed. Type
 selectors have no relationship aspect at all: `file or dir { ... }`

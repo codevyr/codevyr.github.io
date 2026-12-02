@@ -110,7 +110,7 @@ together with the completeness rule it feeds in
 [semantics §9.2](/docs/design/semantics/#bindness).
 
 What matters to planning is the converse. A command of pure constraints —
-bare type selectors, `project(...)`, `preamble` — has a denotation the
+bare type selectors, `project(...)`, a `context` line — has a denotation the
 size of the index, never worth materialising unconstrained, so such
 substatements never probe on their own: they derive, and may resolve in a
 refinement wave once a neighbour's role bounds them (§5). Anchoring
