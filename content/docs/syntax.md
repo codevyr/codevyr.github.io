@@ -256,7 +256,6 @@ Verbs in Askl fall into three categories:
 | `use("label")` / `#label` | A [source](#sources): the symbols a labeled statement selected |
 | `search("text")` | A [source](#sources): full-text search, creating a symbol per byte-range match of `text` in indexed source content |
 | `all` | A [source](#sources): the whole index, top level only; `all where func` enumerates every function (budget-bounded) |
-| `select` | Inside braces: make the statement **binding**: enumerate everything the statement's filters allow (budget-bounded), and keep the statement constraining in composition. At top level the form is `all where …` |
 
 ### One expression per kind {#one-expression-per-kind}
 
@@ -456,15 +455,12 @@ write:
 | `unnest` | List every descendant, folded symbols included |
 | `nested` | List exactly one structural level |
 | `forced`, `forced(calls)` | The line from the parent is drawn by the query, not read from the index; no condition (see [forced](#forced)) |
+| `some` | The statement is a condition on its parent whatever it names (see [Conditions and listings](#conditions-and-listings)) |
 
-> **Weakness is inferred, not written.** There is no weak marker: bare
-> `{ }` scopes and commands with only filters are non-constraining
-> *echoes* by default, and `all` (inside braces, `select`) is what makes a
-> command constraining.
-> The exception is a bridge: a non-constraining command between two
-> constraining parts of a statement constrains, so `func { "a" ; "b" }`
-> finds functions calling both. See
-> [Weakness and Bindness](/docs/design/semantics/#weakness-and-bindness).
+> **Which children filter is stated, not inferred from a marker**: see
+> [Conditions and listings](#conditions-and-listings). A child that
+> names a start filters its parent, any other lists, and `some` makes one
+> filter.
 
 ## Boolean Operators
 
@@ -492,8 +488,9 @@ traversal modes (`unnest`, `nested`), `hide( … )`, `unhide( … )`, `any(type)
 and labels are not
 predicates; `search(...)`, `loc(...)`, layer literals, label uses and `all`
 are [sources](#sources), joined with `union` and filtered with `where`;
-`select` constrains nothing; `forced` is a
-word of its statement, written beside the expression (`forced "a" or "b"`).
+`some` and `forced` are
+words of their statement, written beside the expression (`some "a" or "b"`,
+`forced "a" or "b"`).
 Inside an expression a verb contributes only its predicate — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
 
@@ -677,6 +674,50 @@ statements below are held to the line again:
 data { context data; { "bar" } }        /* both inner statements are data too */
 data { context data; any(type) { "bar" } }    /* the middle one is any type; bar is data */
 ```
+
+### Conditions and listings {#conditions-and-listings}
+
+A child either **filters** its parent or only **lists** under it. The rule:
+
+- A child is a **condition** when it starts from something definite: a
+  name, a glob, or a [source](#sources) (`#x`, `search(…)`, `loc(…)`). The
+  parent is kept only if it has such a line to it. Several conditions must
+  all hold.
+- A child is a **listing** otherwise (only a type, a project, a package, a
+  relationship word, a `not` of a name, or nothing): the parent is kept
+  whatever the listing finds. `{ calls }` lists what the parent calls;
+  `{ not "printf" }` lists what it relates to that is not named printf.
+  An `or` starts from something only when every part does: `"p" { "x" or
+  macro }` is a listing.
+- **[`some`](#some)** in front turns a listing into a condition: the parent
+  is kept only if the listing finds something. `some` tests the line its
+  own statement names, and is read from the parent's rows (`"vfs_read" {
+  some func }` does not read every function). Beside a name it changes
+  nothing.
+- An unnamed statement between two named ones is a condition too: in
+  `dir("/linux/mm") { has func { calls "kfree" } }` the functions are kept
+  only if they call kfree, and the directory only if it has such a
+  function.
+
+| Written | Meaning |
+|---|---|
+| `"main" { "printf" }` | main only if it relates to printf; printf is drawn |
+| `"main" { data }` | main, with the data it relates to if any |
+| `"main" { not "printf" }` | main, with everything it relates to that is not named printf |
+| `"main" { some writes data }` | main only if it writes some data |
+| `quiet @k "printf"; "main" { #k }` | main only if it relates to printf, as with the name |
+
+A top-level statement, with its children, must start from something
+definite somewhere. `func { package("k8s.io/klog") }` names nothing and is
+an error that offers both forms that start from every match:
+
+```text
+`func { package("k8s.io/klog") }` starts from nothing definite, so it selects nothing: no statement in it names a start (a name such as `"main"`, a glob such as `g"vfs_*"`, or a source such as `search("…")` or `#label`).  To start from every match, write `all where func { some package("k8s.io/klog") }` (each kept only if its braces find something) or `all where func { package("k8s.io/klog") }` (each, with what its braces find)
+```
+
+Braces alone (`{ }`, `{{}}`) start from nothing too and are refused the
+same way. `some` on a top-level statement is refused: it has no parent to
+be a condition on.
 
 ### Statements without a relationship word
 
@@ -1232,12 +1273,21 @@ what its parent relates to, so it writes its tests alone:
 `all` stands at top level: a statement in braces already starts from what its parent relates to, so write its tests alone (`{ func }`)
 ```
 
-### select (Binding, Inside Braces)
+### some (A Condition) {#some}
 
-Inside braces the same word is spelled `select`: it makes the statement it
-is written on binding and constraining, and enumerates what that statement's
-filters allow, budget-bounded, as in `"foo" { dir select }`.
-At top level the form is [`all where …`](#all).
+`some`, in front of a statement in braces, makes it a condition on its
+parent whatever it names: the parent is kept only if it relates to some
+row of the statement, by the line the statement names. The rows are drawn,
+as a named child's are. The word `select` is gone: at top level the form is
+[`all where …`](#all), in braces `some`.
+
+```askl
+"main" { some writes data }   /* main only if it writes some data */
+"foo" { some dir }            /* foo only if it relates to a directory */
+func("vfs_read") { some }     /* vfs_read only if it relates to anything */
+```
+
+See [Conditions and listings](#conditions-and-listings).
 
 ### Name selection (quoted strings)
 
@@ -1680,7 +1730,9 @@ label("handlers") "handler" {}
 The `#` prefix is shorthand for `use("...")`.
 
 A label use is a [source](#sources): filter it with `where` and join it with
-`union`.
+`union`. Under a parent it is a [condition](#conditions-and-listings), as a
+name is: `"main" { #handlers }` keeps `main` only if it relates to one of the
+handlers.
 
 ```askl
 @handlers "handler" {}
@@ -2003,33 +2055,36 @@ never means the graph is wrong.
 
 ### Required Elements
 
-Every component (a top-level statement with its nested scopes, plus any
-label-linked ones) must contain at least one anchor at some nesting level.
+Every top-level statement, with its nested scopes, must start from
+something definite at some nesting level: a name, a glob, or a source
+(`#label`, `search(…)`, `loc(…)`, `all`).  `some` makes a child a
+condition but starts nothing.
 
 **Valid examples:**
 ```askl
 "foo" {}            /* Direct selection */
 {"foo"}             /* Selection in scope */
 {{{"foo"}}}         /* Deeply nested selection */
+all where func      /* Every function, budget-bounded */
 ```
 
-**Invalid examples** (rejected with a hint naming the fix):
+**Invalid examples** (refused, offering the forms that start from every
+match):
 ```askl
 func                /* Constraint only: which functions? */
 project("linux")    /* Constraint only: everything in linux is not a selection */
-func { file }       /* A whole component of constraints */
-"a"; func           /* Second component has no anchor (per-component rule) */
+func { file }       /* A whole statement of constraints */
+func { some file }  /* `some` makes `file` a condition, and starts nothing */
+"a"; func           /* The second statement starts from nothing */
+{{{{}}}}            /* Structure alone starts from nothing */
+some func           /* `some` on a top-level statement: it has no parent */
 ```
 
-The hint lists the anchors and ends with the explicit enumeration:
+The refusal quotes the statement and offers it started from every match:
 
 ```text
-this component selects nothing: no statement in it has a selecting predicate.  Add an anchor — a name ("foo", g"pat*", func("foo")), a name filter, search(...), loc(...) — or start from `all where …` for an explicit budget-bounded enumeration
+`func { file }` starts from nothing definite, so it selects nothing: no statement in it names a start (a name such as `"main"`, a glob such as `g"vfs_*"`, or a source such as `search("…")` or `#label`).  To start from every match, write `all where func { some file }` (each kept only if its braces find something) or `all where func { file }` (each, with what its braces find)
 ```
-
-Degenerate structure without any constraints (`{{{{}}}}`) is *legal* and
-simply empty — only components that constrain something are held to the
-anchor rule.
 
 ### Scopes Filter Results
 
