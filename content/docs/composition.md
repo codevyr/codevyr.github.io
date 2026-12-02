@@ -30,13 +30,14 @@ declare a struct, a struct can hold a function-pointer field, and everything a
 macro generates shares one byte range — so the indexer records a depth-first
 interval per declaration and the engine reads containment from that. The shape
 above is only the usual case; [Containment](/docs/design/containment/) has the
-model. `type("file_operations") has { field }` works because the struct's
+model. `type("file_operations") { has field }` works because the struct's
 fields sit inside it in that tree.
 
 ## Containment and References
 
-A scope can ask for four relationships
-([Relationship Words](/docs/syntax/#relationship-modifiers)). This page is
+A statement in braces can be reached from its parent by four relationships
+([Relationship Words](/docs/syntax/#relationship-modifiers)), and a word on
+the statement says which. This page is
 about the two that every index has: containment and references.
 
 ### References (`refs`)
@@ -44,7 +45,7 @@ about the two that every index has: containment and references.
 Shows what symbols **call** or **reference** each other.
 
 ```askl
-"foo" refs { "bar" }   /* foo references bar */
+"foo" { refs "bar" }   /* foo references bar */
 ```
 
 ### Containment (`has`)
@@ -52,17 +53,18 @@ Shows what symbols **call** or **reference** each other.
 Shows what symbols **contain** other symbols.
 
 ```askl
-mod("pkg") has { "handler" }   /* handler is IN pkg */
-file("/main.go") has { func }  /* Functions IN main.go */
+mod("pkg") { has "handler" }   /* handler is IN pkg */
+file("/main.go") { has func }  /* Functions IN main.go */
 ```
 
 ### The default: any relationship
 
-A scope with no relationship word accepts any of them: `"foo" { "bar" }` keeps
-`bar` if `foo` references it or contains it, and `file("/main.go") { func }`
-finds the file's functions without `has`. Writing `has` or `refs` says which
-one that scope asks for, and only that scope: the scopes nested below are back
-to the default ([Relationship Inheritance](#relationship-inheritance)).
+A statement with no relationship word is reached by any of them: `"foo" {
+"bar" }` keeps `bar` if `foo` references it or contains it, and
+`file("/main.go") { func }` finds the file's functions without `has`.
+Writing `has` or `refs` on a statement says how that statement is reached,
+and only that one: the statements nested below are back to the default
+([Relationship Inheritance](#relationship-inheritance)).
 
 ## Containers need no `has`
 
@@ -73,7 +75,7 @@ selectors never change the relationship:
 ```askl
 /* Functions the module contains — or references; `has` keeps only the contents */
 mod("pkg") { func }
-mod("pkg") has { func }
+mod("pkg") { has func }
 
 dir("/src") { file }           /* Files in /src */
 dir("/") {}                    /* Directories and files (default child types) */
@@ -93,7 +95,7 @@ A scope can hold more than one statement, and the parent has to satisfy **all**
 of them. Sibling statements — separated by `;` or a newline — **conjoin**:
 
 ```askl
-mod("api") has { "Encode" ; "Decode" }
+mod("api") { has "Encode" ; has "Decode" }
 /* modules containing BOTH Encode and Decode */
 ```
 
@@ -101,7 +103,7 @@ Joining the two names with `or` in a **single** statement disjoins them
 instead:
 
 ```askl
-mod("api") has { "Encode" or "Decode" }
+mod("api") { has "Encode" or "Decode" }
 /* modules containing EITHER Encode or Decode */
 ```
 
@@ -109,14 +111,14 @@ mod("api") has { "Encode" or "Decode" }
 holds one expression of each kind, and the error offers `or` and `and`.)
 
 The conjunction is genuine, so a sibling that matches nothing removes the
-parent: `mod("api") has { "Encode" ; "Typo" }` returns nothing.
+parent: `mod("api") { has "Encode" ; has "Typo" }` returns nothing.
 
 A `;` between **top-level** statements is a different separator — it ends the
 statement instead of adding a condition, and the two statements' results are
 unioned:
 
 ```askl
-mod("api") has { "Encode" } ; mod("api") has { "Decode" }
+mod("api") { has "Encode" } ; mod("api") { has "Decode" }
 /* modules containing Encode, plus modules containing Decode */
 ```
 
@@ -162,10 +164,10 @@ This query:
 mod("pkg") { func }
 
 /* Containment only: what functions are IN the module? */
-mod("pkg") has { func }
+mod("pkg") { has func }
 
 /* References only: what functions does the module CALL? */
-mod("pkg") refs { func }
+mod("pkg") { refs func }
 ```
 
 The first is the union of the other two. The worked example below shows,
@@ -190,49 +192,49 @@ amdgpu merely calls or wires up, not functions amdgpu defines:
   references it in a fops initializer (`.show_fdinfo = drm_show_fdinfo`) —
   a function-pointer reference is still a reference.
 
-To ask for functions **defined in** the module instead, make the outer
-relationship containment. Each scope says what it asks for, so the inner one
-is written as references:
+To ask for functions **defined in** the module instead, say that the middle
+statement is reached by containment. Each statement says how it is reached,
+so the inner one is written as references:
 
 ```askl
-mod("amdgpu") has { func refs { "drm_dev_enter" } }
+mod("amdgpu") { has func { refs "drm_dev_enter" } }
 ```
 
 This keeps only `amdgpu_*` functions whose bodies call `drm_dev_enter` and
-drops the two DRM-core helpers. `has` is about the scope it is written on and
-no other: leaving `refs` out gives the same answer here, because a function
-cannot contain `drm_dev_enter`, and carrying `has` inward with
+drops the two DRM-core helpers. `has` is about the statement it is written
+on and no other: leaving `refs` out gives the same answer here, because a
+function cannot contain `drm_dev_enter`, and carrying `has` inward with
 `inherit(relationship)` would ask for functions *containing* it and find none.
 
 ## Relationship Inheritance
 
-**A relationship word governs the statement it is written in;
-`inherit(relationship)` carries it** into every scope below, until a statement
-writes its own.
+**A relationship word says how the statement it is written on is reached;
+`inherit(relationship)` carries it** to every statement below, until a
+statement writes its own.
 
 ```askl
-has {              /* HAS for this scope */
-    "foo" {        /* the default again: any relationship */
-        "bar"
+file {
+    has "foo" {        /* the file contains foo */
+        "bar"          /* the default again: any relationship */
     }
 }
 
-has inherit(relationship) {   /* HAS for this scope and the ones below */
-    "foo" {                   /* still HAS */
-        "bar"
+file {
+    has inherit(relationship) "foo" {   /* the file contains foo */
+        "bar"                           /* still HAS: foo contains bar */
     }
 }
 
-has inherit(relationship) {   /* HAS for descendants */
-    "foo" refs {              /* this scope asks for REFS instead */
-        "bar"
+file {
+    has inherit(relationship) "foo" {   /* the file contains foo */
+        refs "bar"                      /* a word of its own: foo refers to bar */
     }
 }
 ```
 
 Type selectors (`func`, `mod`, `file`, …) take no part in it: they constrain
-the symbol type and leave the relationship as they found it. A scope with no
-word on it, and none carried down to it, accepts any relationship. The full
+the symbol type and leave the relationship as they found it. A statement with
+no word on it, and none carried down to it, is reached by any relationship. The full
 rule, and `inherit(type)` for type words, is in the
 [Syntax Reference](/docs/syntax/#inherit).
 
@@ -253,12 +255,13 @@ This finds:
 2. Modules contained in that directory
 3. Functions named "handler" contained in those modules
 
-No explicit `has` needed — a bare scope accepts containment. To ask for
-containment and nothing else at every level, carry the word:
+No explicit `has` needed — a statement with no word is reached by
+containment too. To ask for containment and nothing else at every level,
+carry the word:
 
 ```askl
-dir("/src") has inherit(relationship) {
-    mod {
+dir("/src") {
+    has inherit(relationship) mod {
         func("handler")
     }
 }
@@ -303,10 +306,10 @@ dir("/cmd") { mod { func("main") } }
 Find external dependencies used by a module:
 
 ```askl
-mod("myapp") { func refs { mod("external") } }
+mod("myapp") { func { refs mod("external") } }
 ```
 
-This finds functions in "myapp" that reference the "external" module. Note: `refs` makes the inner scope ask for references only; a bare `{ }` would accept containment too.
+This finds functions in "myapp" that reference the "external" module. Note: `refs` says the inner statement is reached by a reference only; without it, containment would count too.
 
 ### Refactoring Support
 

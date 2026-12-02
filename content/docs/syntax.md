@@ -87,8 +87,9 @@ A type says what a symbol *is*, not where it sits. Which symbol **contains** whi
 
 ### 3. Relationships
 
-A scope asks how a parent and its children are related. There are four
-relationships, one for each mark the report draws, and no edge is two of them:
+A statement in braces is related to its parent, and a word on it can say how.
+There are four relationships, one for each mark the report draws, and no edge
+is two of them:
 
 | Word | Mark | The parent… |
 |------|------|-------------|
@@ -98,9 +99,9 @@ relationships, one for each mark the report draws, and no edge is two of them:
 | `holds` | `⇢` | **holds** the child: a slot (a struct field, an interface method) and a function stored in it |
 
 ```askl
-"foo" refs { "bar" }               /* bar, if foo references it */
-mod("mypackage") has { func }      /* Functions contained in module */
-file("/main.go") has { "handler" } /* handler, if main.go contains it */
+"foo" { refs "bar" }               /* bar, if foo references it */
+mod("mypackage") { has func }      /* Functions contained in module */
+file("/main.go") { has "handler" } /* handler, if main.go contains it */
 ```
 
 Three more words narrow `refs` to the references that say what they do to
@@ -109,7 +110,7 @@ are described under [Relationship Words](#relationship-modifiers).
 
 #### The default is all four {#default-relationship}
 
-A scope with no relationship word on it accepts **any** of the four: `"foo" { "bar" }` keeps `bar` whether `foo` references it, contains it, declares it or holds it. That is why `mod("pkg") { func }` and `file("/main.go") { "handler" }` work without `has`, and why `"foo" { "bar" }` reads as "foo calls bar" when both are functions, which cannot contain one another. A word governs the statement it is written in and no other: the scopes nested below go back to the default unless [`inherit(relationship)`](#inherit) carries the word down. Type selectors — `func`, `mod`, `file`, … — never change the relationship; they only constrain the symbol type.
+A statement in braces with no relationship word on it is reached by **any** of the four: `"foo" { "bar" }` keeps `bar` whether `foo` references it, contains it, declares it or holds it. That is why `mod("pkg") { func }` and `file("/main.go") { "handler" }` work without `has`, and why `"foo" { "bar" }` reads as "foo calls bar" when both are functions, which cannot contain one another. A word says how its own statement is reached, and no other: the statements nested below go back to the default unless [`inherit(relationship)`](#inherit) carries the word down. Type selectors — `func`, `mod`, `file`, … — never change the relationship; they only constrain the symbol type.
 
 ### 4. Pattern Matching
 
@@ -349,7 +350,7 @@ words, labels, `forced` and braces stand outside it and belong to the
 statement:
 
 ```askl
-#x where func calls { }           /* what the functions among x call */
+"p" { #x where func calls }       /* the functions among x that p calls */
 @y #x where project("linux") { }  /* labelled, and with a scope */
 ```
 
@@ -377,7 +378,7 @@ filters the union as a whole, and says so with parentheses:
 
 **A match of `search` is a symbol of its own**, never a function or a type,
 so a type test on it can never hold. The function that holds a match is one
-scope away: `func has { search("abc") }`.
+scope away: `func { has search("abc") }`.
 
 **`quiet`** in front of a top-level statement computes it — its labels and
 its braces too — and draws nothing of it. Its labels are what it is for:
@@ -404,7 +405,7 @@ write:
 | `not #x` | ``` `not` takes a test, and `#x` is a source ``` |
 | `#x union #y where func` | ``` `union` and `where` meet: write `(#x union #y) where func` ``` |
 | `#x where func where "e"` | ``one filter: write `#x where func "e"` `` |
-| `search("abc") where func` | ``a match of `search("abc")` is never `func`: for the `func` holding one, write `func has { search("abc") }` `` |
+| `search("abc") where func` | ``a match of `search("abc")` is never `func`: for the `func` holding one, write `func { has search("abc") }` `` |
 | `where func` | ``` `where` follows a source (`#x`, `search(…)`, `loc(…)`, `all`) and filters it; a statement that writes no source has no `where`: … ``` |
 | `"e" { all where func }` | ``` `all` stands at top level: … ``` |
 | `"e" { quiet "a" }` | ``` `quiet` marks a top-level statement as computed but not drawn; … ``` |
@@ -441,7 +442,7 @@ write:
 > been **removed** (queries using it fail to parse with a migration hint): the
 > engine now plans execution from measured cardinality. Use `all where …` where you
 > wrote `filter="false"`; for namespace scoping (`mod("x", filter="true") "name"`)
-> use composition (`mod("x") has { "name" }`) or `filter("compound_name", "x")`.
+> use composition (`mod("x") { has "name" }`) or `filter("compound_name", "x")`.
 
 ### Modifiers
 
@@ -449,12 +450,12 @@ write:
 
 | Verb | Description |
 |------|-------------|
-| `has` | The scope asks for containment (`▸`) |
-| `refs` | The scope asks for ordinary references (`→`) |
-| `declares` | The scope asks for what a macro's invocations declared (`↦`) |
-| `holds` | The scope asks for what a slot holds (`⇢`) |
+| `has` | The statement is reached from its parent by containment (`▸`) |
+| `refs` | The statement is reached from its parent by an ordinary reference (`→`) |
+| `declares` | The statement is reached by what a macro's invocations declared (`↦`) |
+| `holds` | The statement is reached by what a slot holds (`⇢`) |
 | `calls`, `writes`, `takes` / `reads` | `refs`, narrowed to the references that state that role |
-| `inherit(relationship)`, `inherit(type)` | Carry the statement's relationship, or its type, into the scopes below |
+| `inherit(relationship)`, `inherit(type)` | Carry the statement's relationship word, or its type, to the statements below |
 | `preamble` | Apply subsequent verbs to every statement that follows |
 | `label("name")` / `@name` | Label this statement for reuse |
 | `unnest` | List every descendant, folded symbols included |
@@ -502,7 +503,7 @@ Inside an expression a verb contributes only its predicate — `file or dir
 
 **Relationship words are an expression of their own.** `has`, `refs`,
 `declares`, `holds` and the role words join with each other, with `or` and
-parentheses only (`calls or holds { … }`), and never with a predicate: `func
+parentheses only (`{ calls or holds … }`), and never with a predicate: `func
 or has` is an error that says to write them side by side. See
 [Joining relationship words](#relationship-or).
 
@@ -609,10 +610,10 @@ field("read")                      /* Fields matching "read" (broad) */
 field("file_operations.read")      /* Precise match */
 method("Read")                     /* Interface methods matching "Read" (Go) */
 func("vfs_read") { field("read") { func } }  /* Full dispatch chain */
-type("file_operations") has { field }         /* All fields of a struct */
+type("file_operations") { has field }         /* All fields of a struct */
 { field("file_operations.read") }             /* Everything that refers to the field: its callers and its assigners */
-calls { field("file_operations.read") }       /* Only who calls through it */
-field("file_operations.read") holds { func }  /* Only the functions stored in it */
+{ calls field("file_operations.read") }       /* Only who calls through it */
+field("file_operations.read") { holds func }  /* Only the functions stored in it */
 ```
 
 The last two ask by [relationship](#relationship-modifiers), and need an index
@@ -682,9 +683,9 @@ data inherit(type) { { "bar" } }        /* both inner scopes are data too */
 data inherit(type) { any { "bar" } }    /* any stops it: the inner scopes match all types */
 ```
 
-### Scopes without a relationship word
+### Statements without a relationship word
 
-A scope that carries no relationship word — and is handed none by an `inherit(relationship)` above it — accepts every relationship ([the default is all four](#default-relationship)). Type selectors do not change that:
+A statement in braces that writes no relationship word — and is handed none by an `inherit(relationship)` above it — is reached from its parent by every relationship ([the default is all four](#default-relationship)). Type selectors do not change that:
 
 ```askl
 /* Files inside /src */
@@ -692,13 +693,13 @@ dir("/src") { file }
 
 /* Functions the module contains OR references; `has` keeps only the contents */
 mod("pkg") { func }
-mod("pkg") has { func }
+mod("pkg") { has func }
 
 /* "bar" is kept if main references it or contains it — its callees, in practice */
 dir("/") { func("main") { "bar" } }
 
-/* Say which relationship each scope asks for, where the default would be ambiguous */
-mod("amdgpu") has { func refs { "drm_dev_enter" } }
+/* Say how each statement is reached, where the default would be ambiguous */
+mod("amdgpu") { has func { refs "drm_dev_enter" } }
 ```
 
 ## Relationship Words {#relationship-modifiers}
@@ -717,24 +718,34 @@ for the pairs drawn with one of those marks.
 | `calls`, `writes`, `takes` (also spelled `reads`) | a word after the type | `refs`, narrowed to the references that state that role |
 
 The four relationships are disjoint — `refs` does not include what a macro
-declares or what a slot holds — and a scope with no word accepts all four
-([the default](#default-relationship)).
+declares or what a slot holds — and a statement with no word is reached by
+all four ([the default](#default-relationship)).
 
-**A word acts on the statement it is written in.** It describes the edge into
-that statement's braces, and it may stand anywhere among the statement's
-terms:
+**A word says how the statement it is written on is reached from its
+parent.** It may stand anywhere among the statement's terms:
 
 ```askl
-func calls { "kfree" }     /* the functions that call kfree */
-calls func { "kfree" }     /* the same query: the order of terms means nothing */
-calls { "kfree" }          /* whoever calls kfree */
-"vfs_read" calls { }       /* what vfs_read calls */
+"vfs_read" { calls func }  /* the functions vfs_read calls */
+"vfs_read" { calls }       /* everything vfs_read calls */
+func { calls "kfree" }     /* the functions that call kfree */
+func { "kfree" calls }     /* the same query: the order of terms means nothing */
+{ calls "kfree" }          /* whoever calls kfree */
 ```
 
-It reaches no further than those braces. A statement nested inside is back to
-the default unless it writes a word of its own, or
+**Each child has its own word.** `"a" { calls "b"; has "c" }` keeps `a` if it
+calls `b` and contains `c`; a child that writes no word is reached by any of
+the four. A word reaches no further than its own statement: a statement nested
+below is back to the default unless it writes a word of its own, or
 [`inherit(relationship)`](#inherit) carries this one down. The words take no
 arguments.
+
+**A word on a top-level statement is an error**: a top-level statement has no
+parent to be reached from. The error offers both directions, in the query's
+own terms. `calls "kfree"`:
+
+```
+`calls` says how a statement is reached from its parent, and a top-level statement has none: write `{ calls "kfree" }` or `"kfree" { calls }`
+```
 
 > **Today's indices.** No published index states what a reference does, and
 > none records `declares` or `holds` as relationships of their own yet. Until
@@ -748,8 +759,8 @@ arguments.
 Selects containment: the parent contains the child.
 
 ```askl
-mod("pkg") has { func }        /* Functions the module contains */
-file has { "foo" { "bar" } }   /* a file contains foo; the scope under foo is the default again */
+mod("pkg") { has func }        /* Functions the module contains */
+file { has "foo" { "bar" } }   /* a file contains foo; bar is reached from foo by the default again */
 ```
 
 Containment is read from the depth-first interval the indexer records for every declaration — not from byte ranges or symbol types, which cannot tell apart what a macro generates. See [Containment](/docs/design/containment/).
@@ -759,16 +770,16 @@ Containment is read from the depth-first interval the indexer records for every 
 Selects the references a token makes: a call, a variable used, a type named in a declaration, a macro invoked.
 
 ```askl
-"foo" refs { "bar" }  /* foo names bar */
+"foo" { refs "bar" }  /* foo names bar */
 "foo" { "bar" }       /* any relationship — the same answer for two functions */
 ```
 
 `refs` is one of four relationships, not "everything that is not containment":
-it leaves out what a macro declares and what a slot holds. Each scope says
-what it asks for:
+it leaves out what a macro declares and what a slot holds. Each statement
+says how it is reached:
 
 ```askl
-has { "foo" refs { "bar" } }
+{ has "foo" { refs "bar" } }
 /* foo found via containment, bar found via references */
 ```
 
@@ -784,13 +795,13 @@ Two relationships are recorded by no token of their source:
   methods that implement it ([dispatch](/docs/dispatch/)).
 
 ```askl
-macro("DEFINE_MUTEX") declares { data }        /* what the macro generates */
-macro("DEFINE_MUTEX") refs { }                 /* what its body names */
-field("file_operations.read") holds { func }   /* the functions stored in the slot */
+macro("DEFINE_MUTEX") { declares data }        /* what the macro generates */
+macro("DEFINE_MUTEX") { refs }                 /* what its body names */
+field("file_operations.read") { holds func }   /* the functions stored in the slot */
 ```
 
-Only a macro declares and only a slot holds. Asked of anything else the scope
-is empty, and says why. `"vfs_read" holds { func }`:
+Only a macro declares and only a slot holds. Asked of anything else nothing
+is reached, and the answer says why. `"vfs_read" { holds func }`:
 
 ```
 `holds` related nothing: only a slot holds (a field, or an interface method), and `"vfs_read"` selects none
@@ -814,9 +825,9 @@ several roles: `counter++` both writes and reads `counter`, and either word
 finds it.
 
 ```askl
-func calls { field("platform_driver.probe") }    /* who calls through the slot */
-writes { field("platform_driver.probe") }        /* who assigns it */
-func takes { "my_handler" }                      /* who passes the function around */
+func { calls field("platform_driver.probe") }    /* who calls through the slot */
+{ writes field("platform_driver.probe") }        /* who assigns it */
+func { takes "my_handler" }                      /* who passes the function around */
 ```
 
 A role word narrows `refs`: it never matches containment, a `declares` or a
@@ -835,11 +846,11 @@ A role word narrows `refs`: it never matches containment, a `declares` or a
   and the hop is written:
 
   ```askl
-  "vfs_read" calls { field holds { func } }   /* across an ops table */
-  "vfs_read" calls { { func } }               /* a bare middle scope crosses it too */
+  "vfs_read" { calls field { holds func } }   /* across an ops table */
+  "vfs_read" { calls { func } }               /* a bare middle statement crosses it too */
   ```
 
-- **A role is one role.** `writes { "hook" }` does not list a function that
+- **A role is one role.** `{ writes "hook" }` does not list a function that
   only calls `hook`.
 
 ### Joining relationship words: `or` {#relationship-or}
@@ -848,18 +859,19 @@ A role word narrows `refs`: it never matches containment, a `declares` or a
 does.** Parentheses group; there is nothing else to group with.
 
 ```askl
-calls or has { "kfree_sensitive" }        /* whoever calls it or contains it */
-"vfs_read" calls or holds { func }
-"vfs_read" has or refs { }                /* what it contains or refers to */
-has or refs or declares or holds { "x" }  /* the default, spelled out */
-func or data calls or holds { "x" }       /* two expressions: a type group and a relationship group */
+{ calls or has "kfree_sensitive" }        /* whoever calls it or contains it */
+"vfs_read" { calls or holds func }
+"vfs_read" { has or refs }                /* what it contains or refers to */
+{ has or refs or declares or holds "x" }  /* the default, spelled out */
+func or data { calls or holds "x" }       /* a type group on the parent, a relationship group on the child */
 ```
 
-The last line is a type expression and a relationship expression side by
-side. They never mix inside one expression:
+On one statement a type expression and a relationship expression stand side
+by side (`calls or holds func or data`). They never mix inside one
+expression:
 
 ```
-`func` is a type, `calls` a relationship: write them side by side: `func calls { … }`
+`func` is a type, `calls` a relationship: write them side by side: `calls func`
 ```
 
 **A statement says its relationship once.** Two relationship expressions in
@@ -884,20 +896,20 @@ do. They are refused with what to write instead:
 
 ### What a word passed over: notices {#relationship-notices}
 
-**A word that passed over what the scope would otherwise have answered says
+**A word that passed over what its statement would otherwise have reached says
 so**, once per statement, in the response's warnings. The notices exist so
 that a short or empty answer is not read as a fact about the code.
 
 **The index states no roles.** A role word, in a project whose index states
-none. `func calls { field("platform_driver.probe") }` on the kernel today:
+none. `func { calls field("platform_driver.probe") }` on the kernel today:
 
 ```
-the `linux` index states no roles; `calls` cannot match there. `refs { … }` lists its references
+the `linux` index states no roles; `calls` cannot match there. `{ refs … }` lists its references
 ```
 
 **The index has no such rows.** `declares` or `holds`, asked of a macro or a
 slot, in a project whose index records neither.
-`macro("DEFINE_MUTEX") declares { data }` on the kernel today:
+`macro("DEFINE_MUTEX") { declares data }` on the kernel today:
 
 ```
 the `linux` index has no `declares` rows: nothing in it records what a macro declares
@@ -915,10 +927,10 @@ rows. No published index does yet ([below](#what-an-index-states)), so they
 are quoted from the engine's test index, with its names.
 
 **References that state no role were passed over.** In an index that states
-roles, some references still state none. `"caller" calls { }`:
+roles, some references still state none. `"caller" { calls }`:
 
 ```
-`calls` passed over 2 symbols that `"caller"` names without stating a role: `maybe`, `plain`. Whether it calls them is not known; `refs { … }` lists them
+`calls` passed over 2 symbols that `"caller"` names without stating a role: `maybe`, `plain`. Whether it calls them is not known; `{ refs … }` lists them
 ```
 
 It counts distinct symbols, names up to three, and counts only function,
@@ -926,17 +938,17 @@ field and data targets: for a type or a macro a missing role is not an
 omission.
 
 **A slot holds it.** A role word found nothing, and the target is stored in a
-slot. `calls { "my_read" }`:
+slot. `{ calls "my_read" }`:
 
 ```
-nothing calls `"my_read"` directly; `slot` holds it (`⇢`): `calls { field holds { "my_read" } }` goes through the slot
+nothing calls `"my_read"` directly; `slot` holds it (`⇢`): `{ calls field { holds "my_read" } }` goes through the slot
 ```
 
 **`refs` lists only ordinary references.** `refs` found nothing, and the pair
-is related by `holds` or `declares`. `field("slot") refs { "my_read" }`:
+is related by `holds` or `declares`. `field("slot") { refs "my_read" }`:
 
 ```
-`refs` lists only ordinary references (`→`); `field("slot")` holds 1 symbol that `"my_read"` matches (`⇢`): `my_read`. `holds { … }` or `{ … }` lists it
+`refs` lists only ordinary references (`→`); `field("slot")` holds 1 symbol that `"my_read"` matches (`⇢`): `my_read`. `{ holds … }` or `{ … }` lists it
 ```
 
 **A listing passed over a slot.** This one is about a filter, not a
@@ -945,7 +957,7 @@ also calls through a field, which `func` leaves out together with the
 functions stored in it:
 
 ```
-`func` passed over 1 slot that `"via"` calls through: `slot`; follow it: `"via" calls { field holds { func } }`
+`func` passed over 1 slot that `"via"` calls through: `slot`; follow it: `"via" { calls field { holds func } }`
 ```
 
 The query it gives runs as written. It counts only slots that hold something
@@ -1057,7 +1069,7 @@ unnest { "__do_sys_read" }           /* upward: on the statement that lists */
 ```
 
 The warning counts symbols, names up to three, and reports only what the
-statement would otherwise have listed: `file("/a.c") has { func }` mentions the
+statement would otherwise have listed: `file("/a.c") { has func }` mentions the
 folded functions of the file and not its folded types. A listing that a limit
 cut says it is [incomplete](#incompleteness) instead, and is not asked what
 else it left out.
@@ -1108,8 +1120,8 @@ declared is [`declares`](#declares-holds), what its body names is `refs`. The
 default scope lists both.
 
 ```askl
-macro("DEFINE_MUTEX") declares { data }   /* only what it declared */
-macro("DEFINE_MUTEX") refs { }            /* only what its body names */
+macro("DEFINE_MUTEX") { declares data }   /* only what it declared */
+macro("DEFINE_MUTEX") { refs }            /* only what its body names */
 ```
 
 Published indices record a declaration as an ordinary reference for now, so
@@ -1191,38 +1203,39 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 
 ### Carrying a word into nested scopes: `inherit` {#inherit}
 
-**A word governs the statement it is written in; `inherit(kind)` carries it.**
-A relationship word describes the edge into its own statement's braces, and a
-type word filters its own statement. Neither reaches the scopes nested below
-unless the statement says so:
+**A word belongs to the statement it is written in; `inherit(kind)` carries
+it.** A relationship word says how its own statement is reached from its
+parent, and a type word filters its own statement. Neither reaches the
+statements nested below unless the statement says so:
 
 ```askl
-file has { "foo" { "bar" } }
-/* the file contains foo; the scope under foo is the default: foo refers to bar, or contains it */
+file { has "foo" { "bar" } }
+/* the file contains foo; bar is reached by the default: foo refers to bar, or contains it */
 
-file has inherit(relationship) { "foo" { "bar" } }
-/* has is asked under foo too: foo must contain bar */
+file { has inherit(relationship) "foo" { "bar" } }
+/* has is asked of bar too: foo must contain bar */
 
-"a" calls inherit(relationship) { "b" { "c" { "d" } } }   /* a four-deep call chain */
-"a" calls { "b" calls { "c" calls { "d" } } }             /* the same, written out */
+"a" { calls inherit(relationship) "b" { "c" { "d" } } }   /* a four-deep call chain */
+"a" { calls "b" { calls "c" { calls "d" } } }             /* the same, written out */
 
 data inherit(type) { { "bar" } }                          /* both inner scopes are data too */
 ```
 
-- `inherit(relationship)` carries the statement's relationship — a word or an
-  `or` of them — into every scope below, **until a statement writes its own**.
-  That statement's word is then the one in force for its braces, and it is
-  carried further only if that statement says `inherit(relationship)` too.
+- `inherit(relationship)` carries the statement's relationship word — a word
+  or an `or` of them — to every statement below it, **until a statement
+  writes its own**. That statement is then reached by its own word, the
+  statements below it by the default again, and its word is carried further
+  only if that statement says `inherit(relationship)` too.
 - `inherit(type)` carries the statement's type the same way: a type word, a
   named type selector, `filter("type", …)` or a type group
   (`func or method inherit(type)`).
 - Carrying both is two verbs:
-  `has inherit(relationship) data inherit(type) "x" { { } }`.
+  `data inherit(type) "x" { has inherit(relationship) { } }`.
 - Like every term, `inherit(...)` acts on the statement it is written in and
   may stand anywhere in it, before or after what it carries.
 - With nothing to carry it changes nothing: `"foo" inherit(type) { }` is
   `"foo" { }`.
-- It copies words into braces that exist. It never adds a hop.
+- It copies words onto statements that exist. It never adds a hop.
 - A [preamble](#preamble-carries) carries what it writes without being told
   to.
 
@@ -1357,18 +1370,21 @@ preamble ignore("builtin") ignore("test")
 In a statement, a relationship word and a type word stay in that statement
 unless [`inherit(...)`](#inherit) carries them. A preamble is not a statement
 and has no braces of its own, so what it writes is written for **every
-statement after it, at every depth**, with no `inherit(...)`:
+statement after it, at every depth**, with no `inherit(...)` (a relationship
+word for every statement in braces: a top-level statement is reached from
+nothing):
 
 ```askl
 preamble has
-file("/main.go") { func { } }    /* both scopes ask for containment */
+file("/main.go") { func { } }    /* func and the statement below it are reached by containment */
 
 preamble func
 "main" { { } }                   /* main's callees and theirs, functions only */
 ```
 
-A statement that writes its own relationship or type replaces the preamble's
-from there down, exactly as it replaces one carried by `inherit(...)`.
+A statement that writes its own type replaces the preamble's from there
+down, and one that writes its own relationship word is reached by it,
+exactly as either replaces one carried by `inherit(...)`.
 
 #### A preamble is a directive, not a statement
 
@@ -1553,7 +1569,7 @@ needs a name of its own.
 (`forced(calls and writes) "child"`); `refs` is the same as no word. A
 role word and a relation word are two rows, as the index would store them.
 The relationship word in force is then applied to the drawn line as to a
-line read from the index, so `"parent" calls { forced "child" }` draws no
+line read from the index, so `"parent" { calls forced "child" }` draws no
 line, and says so:
 
 ```
@@ -1746,24 +1762,24 @@ that says so, and the default scope beside each is what lists the symbols now.
 
 ```askl
 /* Who calls through a slot, and who assigns it */
-func calls { field("platform_driver.probe") }
-func writes { field("platform_driver.probe") }
+func { calls field("platform_driver.probe") }
+func { writes field("platform_driver.probe") }
 func { field("platform_driver.probe") }          /* today: both, together */
 
 /* What a macro declares, and what its body names */
-macro("DEFINE_MUTEX") declares { data }
-macro("DEFINE_MUTEX") refs { }
+macro("DEFINE_MUTEX") { declares data }
+macro("DEFINE_MUTEX") { refs }
 macro("DEFINE_MUTEX") { data }                   /* today: the mutexes */
 
 /* A call across an ops table */
-"vfs_read" calls { field holds { func } }
+"vfs_read" { calls field { holds func } }
 "vfs_read" { field { func } }                    /* today: the same chain */
 
 /* A call chain, four deep */
-"a" calls inherit(relationship) { "b" { "c" { "d" } } }
+"a" { calls inherit(relationship) "b" { "c" { "d" } } }
 
 /* Only the contents, at every level */
-file("/main.go") has inherit(relationship) { func { } }
+file("/main.go") { has inherit(relationship) func { } }
 ```
 
 ## Scope Types

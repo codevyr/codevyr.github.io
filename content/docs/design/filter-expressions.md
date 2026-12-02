@@ -264,7 +264,7 @@ stay ordinary identifiers resolved by the dispatch table — no per-verb
 keywords in the grammar — mirroring the typed-string precedent: the
 grammar admits, the parser types, and errors still surface during
 parsing with proper spans ("`func` is a type, `calls` a relationship:
-write them side by side: `func calls { … }`").
+write them side by side: `calls func`").
 
 ```pest
 // or/and/not reserved; guards so idents like `order` don't split.
