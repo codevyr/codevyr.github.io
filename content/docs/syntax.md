@@ -2001,10 +2001,14 @@ answers.
 
 The warnings point at the cause. A name that matches nothing gets its own
 no-match warning and nothing else is reported. When every statement matches
-but nothing relates to all of them, a query of two statements gets one note
-saying so, for example `` `"my_read"` matched symbols, but none of them
-relate to `"via"` `` for `"via" { "my_read" }`; a larger one such as `func { "b" ; "e" }` comes back empty with no
-note.
+but nothing relates to all of them, the query gets one note naming two
+statements that do not meet, for example `` `"my_read"` matched symbols,
+but none of them relate to `"via"` `` for `"via" { "my_read" }`, or
+`` `"e"` matched symbols, but none of them relate to `func` `` for
+`func { "b" ; "e" }`. The statement named last stands for its rows as the
+rest of the query narrows them: here, the functions that call `"b"`. Where
+the engine cannot prove which pair is the empty one, the query comes back
+empty with no note.
 
 A `;` between **top-level** statements is not this operator. It ends the
 statement rather than adding a condition; both statements run and their results
