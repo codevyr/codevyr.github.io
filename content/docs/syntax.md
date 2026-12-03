@@ -2000,9 +2000,11 @@ one query — the functions calling both — rather than leaving two independent
 answers.
 
 The warnings point at the cause. A name that matches nothing gets its own
-no-match warning and nothing else is reported. When every sibling matches but
-nothing relates to all of them, one note says so, for example
-`` `func` matched symbols, but none of them also relate to `"e"` ``.
+no-match warning and nothing else is reported. When every statement matches
+but nothing relates to all of them, a query of two statements gets one note
+saying so, for example `` `"my_read"` matched symbols, but none of them
+relate to `"via"` `` for `"via" { "my_read" }`; a larger one such as `func { "b" ; "e" }` comes back empty with no
+note.
 
 A `;` between **top-level** statements is not this operator. It ends the
 statement rather than adding a condition; both statements run and their results
@@ -2084,6 +2086,18 @@ Narrow it with a name or glob, a type filter, `hide(...)`,
 The warning quotes the statement it is about; a query can earn several.
 The response is then marked `incomplete`, and every count in it is a lower
 bound: the report prints "101 of at least 916 symbols", never "of 916".
+
+When the statements of one nested query are read together and that read
+stops at its limit, the warning counts what it kept instead:
+
+```text
+at least 923 in `mod("amdgpu")`: the read that found them stopped at its
+limit, so each is a true match and there may be more. Narrow it with a
+name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
+```
+
+Every row shown for that statement is a true match of the whole query;
+rows may be missing. The response is marked `incomplete` as above.
 
 This is stronger than budget truncation: the symbol set itself may be
 missing entries, and a capped statement's partial answer is never used

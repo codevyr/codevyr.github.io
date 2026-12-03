@@ -26,7 +26,7 @@ curl -X POST 'http://localhost:3002/query' \
 | `limit` | server `--max-result-symbols` (100) | Max distinct symbols **per command**. Every command gets this budget for itself — a dedicated selector's results are never squeezed out by another command's fan-out. Overridden per command by [`limits(symbols=)`](/docs/syntax#result-limits). `0` = unlimited. |
 | `detail` | `full` | `skeleton` returns the graph's structure only — nodes, edges, containment — and leaves instances and call sites to the pagination endpoints; `full` inlines them. The UI asks for `skeleton`; one-shot consumers such as the MCP server take `full`. Any other value is a 400. |
 | `projects` | all indexed projects | Comma-separated project names to make visible; an unknown name is a 400. See [narrowing the request](/docs/syntax#project-project-filter). |
-| `format` | `json` | `json` or `markdown` (a rendered report instead of the graph). |
+| `format` | `json` | `json`, `markdown` (a rendered report instead of the graph), or `explain` (plain text: what the engine decided and read — `limits:`, `budgets:`, `statements:`, `plan:`, `where SQL ends:`, `compiled:` for a nested query read in one compiled read, with the count reads that chose where it starts, `probes:`, `reads:`, `answer:`, `warnings:`). |
 | `projection` | `signature` | Markdown only: `names`, `signature`, or `body` — how much source rides along. |
 | `listing` | server `--listing-cap` (100) | Max rows in any single per-node listing: instances per node and distinct out-edges per node. `0` = uncapped. Overridden per command by the [`limits()`](/docs/syntax#result-limits) verb. |
 
@@ -141,7 +141,9 @@ Field notes:
 
   Two kinds say an answer was cut. A statement whose *discovery* read hit
   the safety cap carries ``too many results in `<statement>`: this part of
-  the graph is incomplete``: the symbol set itself may be missing entries,
+  the graph is incomplete``, or, when the statements of a nested query were
+  read together, ``at least N in `<statement>`: …`` (each row shown is a
+  true match; more may exist): the symbol set itself may be missing entries,
   and the fix is a narrower query, not pagination. A statement whose leaf read
   stopped at the result budget instead (eight times its symbol limit)
   carries `results were bounded to N rows by the server result budget and
@@ -361,6 +363,11 @@ parameters override the server default. Set the env vars in
 | `--max-result-symbols` | `ASKL_MAX_RESULT_SYMBOLS` | 100 | distinct symbols per command |
 | `--listing-cap` | `ASKL_LISTING_CAP` | 100 | rows per per-node listing (instances, distinct out-edges) |
 | `--probe-cap` | `ASKL_PROBE_CAP` | 1000 | discovery-read safety cap (see [Planning](/docs/design/planning#configuration)) |
+
+One switch is not a cap: `--compile-core on|off` / `ASKL_COMPILE_CORE`
+(default `on`) reads the statements of a nested query together in one
+compiled read. `off` brings back the older executor; it is temporary and
+goes away in the next release.
 
 `0` disables the corresponding cap. Per command, the
 [`limits(symbols=N, listing=M)`](/docs/syntax#result-limits) verb overrides

@@ -38,7 +38,9 @@ of the true answer. Three rules follow:
 3. A capped statement is *said*: the result carries
    `too many results: this part of the graph is incomplete`, with advice
    and without totals — counting the true size would cost the very scan
-   the cap exists to avoid.
+   the cap exists to avoid. A nested query read in one compiled read whose
+   walk stops at its budget says `at least N in …` instead: N rows kept,
+   each a true match, more possible.
 
 **Assembly capping is a pagination invitation.** Once the symbol set is
 settled, the response bounds what each node carries: its instance list and

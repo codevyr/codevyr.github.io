@@ -153,9 +153,9 @@ Shows all `main` functions and what they call.
   that is a call; a function also has edges to the types, fields, variables
   and macros its body names
 - **Warnings**: ``too many results in `…`: this part of the graph is
-  incomplete`` means the quoted statement matched more than the engine
-  would enumerate — narrow it with a name, glob, type filter,
-  `hide(...)`, or `project(...)`
+  incomplete`` (or ``at least N in `…` ``) means the quoted statement
+  matched more than the engine would enumerate — narrow it with a name,
+  glob, type filter, `hide(...)`, or `project(...)`
 - **More references / More instances**: a node popup showing one of these
   sections means the node has more edges or file locations than one
   response carries — click to page them in; the graph itself is complete
