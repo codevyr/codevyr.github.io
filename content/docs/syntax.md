@@ -2091,7 +2091,7 @@ When the statements of one nested query are read together and that read
 stops at its limit, the warning counts what it kept instead:
 
 ```text
-at least 923 in `mod("amdgpu")`: the read that found them stopped at its
+at least 1001 in `some func`: the read that found them stopped at its
 limit, so each is a true match and there may be more. Narrow it with a
 name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
 ```
