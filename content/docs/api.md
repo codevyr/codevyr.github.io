@@ -145,7 +145,9 @@ Field notes:
   the safety cap carries ``too many results in `<statement>`: this part of
   the graph is incomplete``, or, when the statements of a nested query were
   read together, ``at least N in `<statement>`: …`` (each row shown is a
-  true match; more may exist): the symbol set itself may be missing entries,
+  true match; more may exist), or ``none found in `<statement>` within the
+  read's limit; there may be some`` when the read kept no row: the symbol
+  set itself may be missing entries,
   and the fix is a narrower query, not pagination. A statement whose leaf read
   stopped at the result budget instead (eight times its symbol limit)
   carries `results were bounded to N rows by the server result budget and
