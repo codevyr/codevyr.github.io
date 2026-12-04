@@ -17,6 +17,7 @@ New to Codevyr? Start here:
 - **[C/C++ Indexing](/docs/c-indexing)** - Index C and C++ projects using a compilation database
 - **[Askl Syntax](/docs/syntax)** - Complete reference for the Askl query language
 - **[HTTP API](/docs/api)** - Running queries over HTTP, result limits, and the pagination endpoints
+- **[Reading an Explanation](/docs/explain)** - What `format=explain` prints: the IR of a query, what the engine did on the database, and every token with its meaning
 - **[Composition Model](/docs/composition)** - Understanding containment relationships between symbols
 - **[Function Pointer Dispatch](/docs/dispatch)** - Tracing function pointer and interface method dispatch to implementations
 - **[Design](/docs/design/)** - Algorithms, data model, and correctness proofs behind the query engine and its verbs
