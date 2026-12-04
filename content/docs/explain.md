@@ -394,7 +394,7 @@ this section from that file whenever it changes.
 | `depth=` | how many levels down tests nest: a test's level; under budgets:, the most one read may nest; on a stop, how deep a read would nest |
 | `driver=` | what drives the read |
 | `driver=ids` | the ids of its operands, joined when more than one |
-| `driver=kept` | what was kept of the statement it is in |
+| `driver=kept` | the final rows of its neighbour from=, the next statement toward its core |
 | `driver=materialised` | the rows its source materialised into its layer |
 | `driver=own` | its own words, through the index |
 | `driver=value` | the value of a label's statement, read whole |
@@ -440,6 +440,7 @@ this section from that file whenever it changes.
 | `stage=before` | read before its statement: an operand |
 | `statements=` | how many SQL statements |
 | `step=` | the step it was issued in |
+| `step=after` | an optional statement read from the final rows of the statement it names (after:%n), its neighbour toward its core, once its tree's cores are final |
 | `step=answer` | the edges and the containment drawn between the answer's rows |
 | `step=compiled` | the compiled read it names (compiled:%n), issued for its root |
 | `step=count` | a count of a walk, made to choose a compiled core's root |
