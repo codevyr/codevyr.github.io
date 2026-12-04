@@ -1815,7 +1815,11 @@ label("handlers") "handler" {}
 A label is used only by the top-level statements **after** the one that
 defines it (statements are separated by `;` or a newline). A statement in
 braces is as late as its top-level statement. This holds for every label:
-a `#x` or `use("x")`, and a `@x` inside a `layer { … }` block.
+a `#x` or `use("x")`, and a `@x` inside a `layer { … }` block. Each
+top-level statement is answered whole before the next starts, so a label
+holds its statement's final rows, narrowed by everything in its braces:
+`@x "a" { "b" }` holds only the `a` that relate to `b`, for a `#x` and for a
+`@x` in a later layer alike.
 
 ```askl
 @handlers "handler" {} ; "main" { #handlers }   /* OK — label defined earlier */
