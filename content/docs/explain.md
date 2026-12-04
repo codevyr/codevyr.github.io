@@ -443,7 +443,7 @@ this section from that file whenever it changes.
 | `step=answer` | the edges and the containment drawn between the answer's rows |
 | `step=compiled` | the compiled read it names (compiled:%n), issued for its root |
 | `step=count` | a count of a walk, made to choose a compiled core's root |
-| `step=given` | the rows of the statement's labels that pass its own words, read by id, without a notification |
+| `step=given` | the rows its source gives it before its tree is placed: its labels' rows that pass its own words, read by id, without a notification; or its layers' rows that pass its own words, to the probe cap |
 | `step=materialise` | making the statement's ephemeral layers |
 | `step=notices` | the warnings and notices said once every statement ran |
 | `step=notify` | a notification from the statement it names (notify:%n), which changed its selection |
@@ -468,7 +468,6 @@ this section from that file whenever it changes.
 | `why=depth` | one of its reads would nest its tests deeper than the budget a read may nest |
 | `why=first` | none was read whole or counted: the first that names a start |
 | `why=fits` | the smallest whole statement whose walks fit their budgets |
-| `why=materialised` | the statement at= materialises a layer |
 | `why=nowhole` | none was read whole: the smallest that names a start |
 | `why=predicate` | the words of the statement at= are not one predicate the compiler can read |
 | `why=smaller` | its walks fit their budgets and its largest takes less than a quarter of the share of its budget that the one over= takes |
