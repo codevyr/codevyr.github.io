@@ -1292,7 +1292,12 @@ enumerates everything the filter after `where` allows, bounded by the result
 budget with a truncation warning. When a statement in its braces names a
 start (`all where func { "kfree" }`), `all` is not enumerated: its rows are
 the ones reached from that statement, tested by the filter after `where`,
-and a reach that stops at its budget says "at least N".
+and a reach that stops at its budget says "at least N". When nothing in its
+braces names a start (`all { some func }`), the read starts from a
+statement that writes a test of its own (here the functions; `all` itself
+only when nothing does, as in `all { some }`) and reads at most 10,000 rows
+of it and of each step from it: only rows that relate are shown, and a read
+that stops at that budget says "at least N" of every statement.
 
 ```askl
 all                                       /* Everything visible, budget-bounded */
