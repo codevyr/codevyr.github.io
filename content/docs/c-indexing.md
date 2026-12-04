@@ -281,9 +281,10 @@ no `lock -> DEFINE_MUTEX`, and `macro("DEFINE_MUTEX") { }` lists the mutexes.
 In the query language this edge is the relationship `declares` (`↦` in the
 report), apart from what the macro's body names, which is `refs`:
 `macro("DEFINE_MUTEX") { declares data }` against `macro("DEFINE_MUTEX") {
-refs }`. The indexer writes it as an ordinary reference for now, so today the
-default scope and `refs` list it and `declares` finds nothing; see
-[what today's indices state](/docs/syntax/#what-an-index-states).
+refs }`. The line with no word, `macro("DEFINE_MUTEX") { }`, lists both. An
+index written by an older indexer records the edge as an ordinary reference,
+so there `refs` lists it and `declares` finds nothing; see
+[what an index states](/docs/syntax/#what-an-index-states).
 
 - **Where the reference is.** On the macro's name in its `#define`, one for
   each declaration. An invocation stays a reference to the macro; nothing is
