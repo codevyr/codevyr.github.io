@@ -219,7 +219,7 @@ answer points at the hop. From the engine's test index:
 nothing calls `"my_read"` directly; `slot` holds it (`⇢`): `{ calls field { holds "my_read" } }` goes through the slot
 ```
 
-The same from the caller's side: a listing that leaves a called slot out, such
+The same from the caller's side: an optional statement that leaves a called slot out, such
 as `"via" { func }`, says which slots it passed over and gives the query that
 follows them
 ([notices](/docs/syntax/#relationship-notices)):
