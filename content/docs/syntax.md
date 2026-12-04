@@ -1287,9 +1287,12 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 
 `all` takes no arguments. It is the [source](#sources) that holds the whole
 index, and `where` filters it. A statement that starts from `all` names a
-start, so it is [required](#required-and-optional-statements), and it
+start, so it is [required](#required-and-optional-statements). Alone, it
 enumerates everything the filter after `where` allows, bounded by the result
-budget with a truncation warning.
+budget with a truncation warning. When a statement in its braces names a
+start (`all where func { "kfree" }`), `all` is not enumerated: its rows are
+the ones reached from that statement, tested by the filter after `where`,
+and a reach that stops at its budget says "at least N".
 
 ```askl
 all                                       /* Everything visible, budget-bounded */
