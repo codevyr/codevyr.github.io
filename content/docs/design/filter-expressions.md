@@ -105,7 +105,7 @@ rejected.
 ## 3. The predicate record: dimensions and slots {#dimensions-and-slots}
 
 The command predicate keeps its shape from
-[semantics §6](/docs/design/semantics/#the-commands-predicate):
+[semantics §6](/docs/design/semantics/#denotation):
 
 $$P(c) \;=\; F_c \,\wedge\, (b_1 \vee \dots \vee b_r)$$
 
@@ -381,7 +381,7 @@ Composition centralises into two functions — an expression compiler
 node) and the record compiler
 \(\bigwedge(\text{slots sorted by tag}, \text{exclusions})\), with
 branches fused on top exactly as
-[today's fuse path](/docs/design/semantics/#the-commands-predicate)
+[today's fuse path](/docs/design/semantics/#denotation)
 already ORs selector predicates. Verbs keep compiling their own
 leaves; what they lose is the pairwise merge protocol — replacement
 lives in the slot record, so verbs stop knowing about each other.

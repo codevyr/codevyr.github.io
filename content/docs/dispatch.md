@@ -152,12 +152,12 @@ The queries above write no relationship word, so each statement is reached by
 every relationship. The [relationship words](/docs/syntax/#relationship-modifiers)
 ask for one, written on the statement they reach.
 
-> **Today's indices.** The words in this section need an index that states
-> what a reference does (`calls`, `writes`) and records what a slot `holds`.
-> No published index does yet: on the kernel today each query below answers
-> with a notice instead of symbols, quoted under it. The default-scope queries
-> above are the ones to use until the indexers write them
-> ([what today's indices state](/docs/syntax/#what-an-index-states)).
+> **What an index states.** The words in this section read what the index
+> records: what a reference does (`calls`, `writes`) and what a slot `holds`.
+> The published indices record both. An index written by an older indexer may
+> record neither; there each query below answers with a notice instead, and
+> the queries without a word list the same symbols together
+> ([what an index states](/docs/syntax/#what-an-index-states)).
 
 ### Who calls through a slot, and who assigns it
 
@@ -167,14 +167,10 @@ func { writes field("platform_driver.probe") }   /* who assigns it */
 func { field("platform_driver.probe") }          /* both */
 ```
 
-On the kernel the third lists seven functions: `platform_probe`, which calls
-through the slot, and six that assign it, among them
-`__platform_driver_probe`. The first two are meant to split that list. Today
-they say:
-
-```
-the `linux` index states no roles; `calls` cannot match there. `{ refs … }` lists its references
-```
+On the kernel the third lists `platform_probe`, which calls through the slot,
+together with the functions that assign it, among them
+`__platform_driver_probe`. The first two split that list: `calls` keeps the
+one function that calls through the slot, `writes` the ones that assign it.
 
 A role that is not stated is unknown, never "no": a role word does not match a
 reference that says nothing about what it does, and the answer says what it
@@ -189,16 +185,19 @@ method("Read") { holds func }                  /* Go: the methods that implement
 
 `holds` is the slot's own relationship (`⇢` in the report), apart from
 `refs`: a field's declaration may also *name* things, such as the types in its
-signature, and `holds` leaves those out. Today:
+signature, and `holds` leaves those out. On the kernel
+`field("file_operations.read") { holds func }` is the many `read`
+implementations of the file systems and drivers, more than the engine reads
+at once, so the answer is cut and says so.
 
-```
-the `linux` index has no `holds` rows: nothing in it records what a slot holds
-```
-
-Published indices record a stored function as an ordinary reference from the
-field for now, which is why `field("file_operations.read") { func }` and
-`field("file_operations.read") { refs func }` list the implementations today. Once an index records `holds`,
-`refs` stops listing them and the default scope keeps listing them.
+`refs` does not list them: a stored function is related to its slot by
+`holds`, not by a reference. The line with no word, as in
+`field("file_operations.read") { func }`, lists them with everything else the
+field relates to. An index written by an older indexer records a stored
+function as an ordinary reference from the field instead; on it `holds` finds
+nothing and says
+``the `linux` index has no `holds` rows: nothing in it records what a slot holds``,
+and `refs` lists the implementations.
 
 ### A call across an ops table
 
@@ -209,7 +208,7 @@ functions behind the slot are one more hop, and the hop is written:
 ```askl
 "vfs_read" { calls field { holds func } }   /* calls a slot; the slot holds a function */
 "vfs_read" { calls { func } }               /* a bare middle statement crosses the slot too */
-"vfs_read" { field { func } }               /* no words: the same chain, today */
+"vfs_read" { field { func } }               /* no words: the same chain, and more */
 ```
 
 When a role word finds nothing because the target sits behind a slot, the

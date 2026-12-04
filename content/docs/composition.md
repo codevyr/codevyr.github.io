@@ -92,8 +92,10 @@ directory, and `dir("/src") { file }` is its files
 
 ## Several Children in One Scope
 
-A scope can hold more than one statement, and the parent has to satisfy **all**
-of them. Sibling statements — separated by `;` or a newline — **conjoin**:
+A scope can hold more than one statement, separated by `;` or a newline.
+Siblings that name something are required, and they **conjoin**: the parent
+has to relate to **all** of them. A sibling without a name is optional and
+only lists ([required and optional statements](/docs/syntax/#required-and-optional-statements)).
 
 ```askl
 mod("api") { has "Encode" ; has "Decode" }
@@ -115,7 +117,7 @@ The conjunction is genuine, so a sibling that matches nothing removes the
 parent: `mod("api") { has "Encode" ; has "Typo" }` returns nothing.
 
 A `;` between **top-level** statements is a different separator — it ends the
-statement instead of adding a condition, and the two statements' results are
+statement instead of adding a sibling, and the two statements' results are
 unioned:
 
 ```askl
@@ -137,7 +139,7 @@ mod("api/handlers") { func }
 
 Returns the module and all functions physically located within it.
 
-> **Performance Note:** Inside scopes, bare type selectors like `func` are pure constraints—the engine derives their rows from the neighbouring statements instead of querying all symbols, choosing the cheapest direction from measured cardinality. To explicitly enumerate all functions regardless of context, write the top-level statement `all where func` (budget-bounded).
+> **Performance Note:** Inside scopes, a bare type word like `func` names no start: the statement is optional, and the engine derives its rows from the neighbouring statements instead of querying all symbols, choosing the cheapest direction from measured cardinality. To explicitly enumerate all functions regardless of context, write the top-level statement `all where func` (budget-bounded).
 
 ### Find What Module Contains a Function
 

@@ -216,10 +216,6 @@ and the error names the spelling to use:
 search: 'limit' expects an integer, found the string "500" — write limit=500
 ```
 
-This matters because arguments used to be strings without exception. Queries
-written before argument types existed need the quotes removed from `limit`,
-`whole_word`, the numbers of `limits()`, and `loc()`'s line number.
-
 Which type an argument takes follows what it means, not what it looks like.
 `case="smart"` stays a string because it is one of three named modes, not a
 yes/no.
@@ -537,10 +533,10 @@ Type selectors target specific symbol types. As explained above, they act as **s
 | `func` | Filter | Constrains to functions; derives from its neighbours |
 | `all where func` | Source | Enumerates ALL functions (budget-bounded) |
 
-**Why this default?** A bare type predicate denotes a huge set; on its own it is
-a constraint, not a selection. The engine decides *how* each statement is
-materialised from measured cardinality (capped probes + semi-join refinement),
-so the old `filter=` plan toggle is gone.
+**Why this default?** A bare type word denotes a huge set; on its own it
+names no start and selects nothing. The engine decides *how* each statement is
+read from measured cardinality (capped probes and semi-join refinement); the
+query text does not choose the plan.
 
 ### func
 
@@ -608,9 +604,9 @@ type("file_operations") { has field }         /* All fields of a struct */
 field("file_operations.read") { holds func }  /* Only the functions stored in it */
 ```
 
-The last two ask by [relationship](#relationship-modifiers), and need an index
-that states roles and records `holds`
-([what today's indices state](#what-an-index-states)).
+The last two ask by [relationship](#relationship-modifiers): they read the
+roles and the `holds` rows an index records
+([what an index states](#what-an-index-states)).
 
 
 ### mod
@@ -786,12 +782,11 @@ own terms. `calls "kfree"`:
 `calls` says how a statement is reached from its parent, and a top-level statement has none: write `{ calls "kfree" }` or `"kfree" { calls }`
 ```
 
-> **Today's indices.** No published index states what a reference does, and
-> none records `declares` or `holds` as relationships of their own yet. Until
-> the indexers write them, a role word answers "the index states no roles"
-> and `declares` and `holds` find nothing. See
-> [what today's indices state](#what-an-index-states) before relying on an
-> empty answer.
+> **What an index states.** The role words and `declares` and `holds` read
+> what the indexer recorded. The published indices record all three; an index
+> written by an older indexer may record none, and then the answer says so
+> with a notice. See [what an index states](#what-an-index-states) before
+> relying on an empty answer.
 
 ### has (Containment)
 
@@ -954,15 +949,16 @@ so**, once per statement, in the response's warnings. The notices exist so
 that a short or empty answer is not read as a fact about the code.
 
 **The index states no roles.** A role word, in a project whose index states
-none. `func { calls field("platform_driver.probe") }` on the kernel today:
+none, as an index written by an older indexer does. On such an index of the
+kernel, `func { calls field("platform_driver.probe") }` says:
 
 ```
-the `linux` index states no roles; `calls` cannot match there. `{ refs … }` lists its references
+the `linux` index states no roles; `calls` cannot match there. `refs` in place of `calls` lists its references
 ```
 
 **The index has no such rows.** `declares` or `holds`, asked of a macro or a
-slot, in a project whose index records neither.
-`macro("DEFINE_MUTEX") { declares data }` on the kernel today:
+slot, in a project whose index records neither. On the same older index,
+`macro("DEFINE_MUTEX") { declares data }` says:
 
 ```
 the `linux` index has no `declares` rows: nothing in it records what a macro declares
@@ -975,9 +971,9 @@ the `linux` index has no `declares` rows: nothing in it records what a macro dec
 `declares` related nothing: only a macro declares, and `field("file_operations.read")` selects none
 ```
 
-The next four need an index that states roles or has `declares` and `holds`
-rows. No published index does yet ([below](#what-an-index-states)), so they
-are quoted from the engine's test index, with its names.
+The next four are said on an index that states roles or has `declares` and
+`holds` rows. They are quoted from the engine's test index, whose names are
+short.
 
 **References that state no role were passed over.** In an index that states
 roles, some references still state none. `"caller" { calls }`:
@@ -1021,28 +1017,38 @@ Under an `or`, a notice is said of the words it is true of: `calls or refs`
 says nothing about unstated roles, because `refs` lists those references
 anyway.
 
-### What today's indices state {#what-an-index-states}
+### What an index states {#what-an-index-states}
 
 What an index states is observed when it is uploaded, per project: whether any
-reference states a role, and whether it has `declares` or `holds` rows. **No
-published index has any of the three yet**, so today:
+reference states a role, and whether it has `declares` or `holds` rows.
 
-- `calls`, `writes`, `takes` and `reads` match nothing, and say
-  ``the `linux` index states no roles``. Use `refs`, or the default scope, and
-  read the code for which reference is a call.
-- `declares` and `holds` find nothing, and say the index has no such rows.
-- What a macro declared and what a slot holds are still in the index, recorded
-  as ordinary references. So today `refs` and the default scope list them:
-  `macro("DEFINE_MUTEX") { data }` is the mutexes, and
-  `field("file_operations.read") { func }` the implementations.
+**The published indices state roles and have `declares` and `holds` rows.**
+The role words answer on the kernel, Kubernetes, kueue and UCX:
+`"vfs_read" { calls }` in `linux` is the five functions `vfs_read` calls and
+the slot `file_operations.read` it calls through, and
+`func { calls field("platform_driver.probe") }` is the function that calls
+through that slot. On these indices:
 
-When an indexer starts writing these, the same queries change their answers
-without changing their text: the role words begin to match, `declares` and
-`holds` begin to list, and `refs` stops listing what a macro declared and
-what a slot holds (when that leaves a scope empty, the notice
-"`refs` lists only ordinary references" says so). **The default
-scope lists all four relationships before and after**, so a query written
-without a word keeps its answer.
+- `refs` lists only ordinary references. What a macro declared is listed by
+  `declares`, what a slot holds by `holds`, and both by a line with no word:
+  `macro("DEFINE_MUTEX") { declares data }` and `macro("DEFINE_MUTEX") { data }`
+  list the mutexes, `field("file_operations.read") { holds func }` and
+  `field("file_operations.read") { func }` the implementations. When `refs`
+  leaves a scope empty because the pair is related by `declares` or `holds`,
+  the notice "`refs` lists only ordinary references" says so.
+- Some references still state no role (a type named in a declaration, a macro
+  invocation); a role word passes over them and
+  [says so](#relationship-notices).
+
+**An index written by an older indexer may state none of the three.** On it
+`calls`, `writes`, `takes` and `reads` match nothing and say
+``the `linux` index states no roles`` (with the project's name); `declares`
+and `holds` find nothing and say the index has no such rows; and what a macro
+declared and what a slot holds are recorded as ordinary references, which
+`refs` lists. Index the project again with a current indexer to have them.
+
+**A line with no word lists all four relationships on either kind of index**,
+so a query written without a word gives the same answer on both.
 
 ### Traversal modes: `nested` and `unnest` {#traversal-modes}
 
@@ -1177,9 +1183,9 @@ macro("DEFINE_MUTEX") { declares data }   /* only what it declared */
 macro("DEFINE_MUTEX") { refs }            /* only what its body names */
 ```
 
-Published indices record a declaration as an ordinary reference for now, so
-today the default scope is the one that lists the mutexes
-([what today's indices state](#what-an-index-states)).
+An index written by an older indexer records a declaration as an ordinary
+reference; on it `declares` finds nothing and `refs` lists the mutexes too
+([what an index states](#what-an-index-states)).
 
 A macro that only declares a symbol *again* does not lead to it:
 `EXPORT_SYMBOL(foo)` has no edge to `foo`. A macro is one node, so a path
@@ -1280,12 +1286,10 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 ### all (The Whole Index) {#all}
 
 `all` takes no arguments. It is the [source](#sources) that holds the whole
-index, and `where` filters it. It makes its statement **binding** — "I want
-instances from this" — which does three things at once: it anchors the
-component (so the anchor rule is satisfied), it makes its own command
-constraining in composition (never an optional echo), and it enumerates
-everything the filter after `where` allows, bounded by the result budget
-with a truncation warning.
+index, and `where` filters it. A statement that starts from `all` names a
+start, so it is [required](#required-and-optional-statements), and it
+enumerates everything the filter after `where` allows, bounded by the result
+budget with a truncation warning.
 
 ```askl
 all                                       /* Everything visible, budget-bounded */
@@ -1306,8 +1310,8 @@ what its parent relates to, so it writes its tests alone:
 `some`, in front of a statement in braces, makes it required whatever it
 names: the parent is kept only if it relates to some
 row of the statement, by the line the statement names. The rows are drawn,
-as a named child's are. The word `select` is gone: at top level the form is
-[`all where …`](#all), in braces `some`.
+as a named child's are. At top level the form that starts from every match
+is [`all where …`](#all); in braces it is `some`.
 
 ```askl
 "main" { some writes data }   /* main only if it writes some data */
@@ -1462,8 +1466,8 @@ when it is true:
   nothing the statement would find, offers the `context` form in its braces:
   `"main" hide(package("fmt")) { }` is told "`hide(package("fmt"))` on
   `"main"` hides nothing `"main"` would find: a word on a statement covers
-  that statement alone. To hide it in its braces, write `"main" { context
-  hide(package("fmt")); … }`".
+  that statement alone. To hide it in its braces, take it off `"main"` and
+  write `context hide(package("fmt"))` on a line of them".
 - **A general child that lists what a named sibling hides below**: siblings
   are independent, so in `"main" { "setupProbes" { context
   hide(package("net/http")) }; { { } } }` the general child lists
@@ -1623,7 +1627,7 @@ are visible at all is a property of the **request**, not of the query text:
 Narrowing there is the cheaper of the two — the other projects stop existing
 for that run, instead of being filtered out afterwards — and it leaves the
 query text portable across workspaces. Omit it and every indexed project is
-visible, as before. An unknown project name is an error rather than an empty
+visible. An unknown project name is an error rather than an empty
 result.
 
 The two compose in the obvious way: narrowing to `linux` and then asking for
@@ -1924,24 +1928,24 @@ context hide(package("test") or package("mock"))
 ### Asking by Relationship
 
 These ask for one [relationship](#relationship-modifiers) instead of all four.
-The ones with a role word, `declares` or `holds` need an index that records
-them; on [today's indices](#what-an-index-states) they answer with a notice
-that says so, and the default scope beside each is what lists the symbols now.
+The ones with a role word, `declares` or `holds` read what the index records
+([what an index states](#what-an-index-states)); the line with no word beside
+each lists what the worded lines list, together.
 
 ```askl
 /* Who calls through a slot, and who assigns it */
 func { calls field("platform_driver.probe") }
 func { writes field("platform_driver.probe") }
-func { field("platform_driver.probe") }          /* today: both, together */
+func { field("platform_driver.probe") }          /* both, together */
 
 /* What a macro declares, and what its body names */
 macro("DEFINE_MUTEX") { declares data }
 macro("DEFINE_MUTEX") { refs }
-macro("DEFINE_MUTEX") { data }                   /* today: the mutexes */
+macro("DEFINE_MUTEX") { data }                   /* the data of either kind */
 
 /* A call across an ops table */
 "vfs_read" { calls field { holds func } }
-"vfs_read" { field { func } }                    /* today: the same chain */
+"vfs_read" { field { func } }                    /* no words: the same chain, and more */
 
 /* A call chain, four deep */
 "a" { context calls; "b" { "c" { "d" } } }
@@ -1978,8 +1982,10 @@ Multi-level relationships:
 
 ### Sibling Statements in a Scope
 
-A scope may hold several statements, separated by `;` or a newline. They
-**conjoin**: the parent survives only where it relates to *each* of them.
+A scope may hold several statements, separated by `;` or a newline. The
+required ones **conjoin**: the parent survives only where it relates to *each*
+of them. An optional sibling still only lists: in `"main" { "a" ; data }` the
+parent must relate to `a`, and its data is listed if it has any.
 
 ```askl
 func("handler") { "validate" ; "log" }
@@ -1997,7 +2003,7 @@ func("handler") { "validate" or "log" }
 A sibling that matches nothing empties the conjunction, exactly as a lone child
 would: `func("handler") { "validate" ; "typo" }` returns nothing at all. The
 parent need not have a name: `func { "validate" ; "typo" }` returns nothing
-too, because a bare `func` between two constraining siblings joins them into
+too, because a bare `func` between two required siblings joins them into
 one query — the functions calling both — rather than leaving two independent
 answers.
 
@@ -2013,7 +2019,7 @@ the engine cannot prove which pair is the empty one, the query comes back
 empty with no note.
 
 A `;` between **top-level** statements is not this operator. It ends the
-statement rather than adding a condition; both statements run and their results
+statement rather than adding a sibling; both statements run and their results
 are unioned into one graph:
 
 ```askl
