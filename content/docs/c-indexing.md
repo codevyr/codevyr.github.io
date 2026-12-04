@@ -300,8 +300,8 @@ default scope and `refs` list it and `declares` finds nothing; see
   initializer, so `DEFINE_PER_CPU(struct rq, runqueues)` leads to `runqueues`,
   as does the `DECLARE_PER_CPU` in a header that announced it first.
 - **It unfolds nothing.** A name that only a generating invocation mentions
-  stays [folded](#folding), and `macro("X") { }` leaves it out like any other
-  listing; `macro("X") { unnest }` shows it.
+  stays [folded](#folding), and `macro("X") { }` leaves it out as any other
+  optional statement does; `macro("X") { unnest }` shows it.
 
 This is the one place a typed declaration does not contain something in its
 text: no declaration contains the invocation that names it.

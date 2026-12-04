@@ -74,12 +74,12 @@ through **edge evidence**
 neighbour \(n\)'s — the edges of the kinds their nesting asks for,
 oriented from \(c\)'s side, so that \(\hat{E}_{c,n}\) is the union of its
 per-kind parts \(\hat{E}^{\mathrm{rel}}_{c,n}\). The **constraining
-neighbours** of \(c\) — its parent, each strong child, each `use()`
+neighbours** of \(c\) — its parent, each required child, each `use()`
 provider — impose one condition each, and a row of \(c\) survives only
-with evidence to every one of them; weak neighbours impose no condition of
-their own, on either edge — though a weak neighbour may still *supply* a
-selection to a substatement that has none
-([Weakness and Bindness](/docs/design/semantics/#weakness-and-bindness)).
+with evidence to every one of them; optional neighbours impose no condition
+of their own, on either edge — though an optional neighbour may still
+*supply* a selection to a substatement that has none
+([Required Statements and Bindness](/docs/design/semantics/#required-and-bindness)).
 This page uses one direction of that equation, once per constraining
 neighbour \(n\):
 
@@ -225,26 +225,27 @@ read will use — \(\mathrm{Inst}\) must not move underneath an id list.
 selection: \(N_c \subseteq \mathrm{inst}(\mathrm{res}(c))\), provided each
 binding it was obtained from is a constraining neighbour of §2.
 
-For wave 0 the proviso holds outright: an anchored command is never weak
-([semantics §9.2](/docs/design/semantics/#bindness)), and wave 0 probes
-only anchored substatements (§3), so every wave-0 resolution is a strong
-neighbour's and hence a conjunct of the composition in its own right. How
+For wave 0 the proviso holds outright: an anchored command is never
+optional ([semantics §9.2](/docs/design/semantics/#bindness)), and wave 0
+probes only anchored substatements (§3), so every wave-0 resolution is a
+required neighbour's and hence a conjunct of the composition in its own right. How
 many siblings it has does not enter the hypothesis — under a conjunction
 each of them is a separate necessary condition, so binding one is a
 relaxation and never an overreach.
 
 Refinement waves also probe pure-constraint substatements, which may be
-weak, and the binding step does not consult weakness — it does not need to.
-A weak substatement has no anchor, so it resolves only through a neighbour
-that is already resolved. And it is weak precisely because it reaches
-constraining substatements along at most one route
-([semantics §9.1](/docs/design/semantics/#weakness)): every constraining
+optional, and the binding step does not consult the role — it does not need
+to. An optional substatement has no anchor, so it resolves only through a
+neighbour that is already resolved. And it is optional precisely because it
+reaches constraining substatements along at most one route
+([semantics §9.1](/docs/design/semantics/#required-and-optional)): every constraining
 neighbour it could later bind lies on the side it resolved through, where
 the neighbour it bound is already resolved and, by permanence (Theorem 3),
-is never bound back. Using a weak statement's resolved set to resolve
-something further along that route is supplying, which the weakness rule
-allows. A candidate with routes to two constraining substatements — the
-bare `func` in `func { "a" ; g"x*" }` — is strong, so binding it is a
+is never bound back. Using an optional statement's resolved set to resolve
+something further along that route is supplying, which the rule for optional
+statements allows. A substatement with routes to two constraining
+substatements — the bare `func` in `func { "a" ; g"x*" }` — is required, so
+binding it is a
 conjunct of the composition like any other: on ucx,
 `func { "ucp_worker_create" ; g"ucp_*" }` answers the 31 symbols the
 query asks for, and `func { "nonexistent" ; g"ucp_*" }` answers nothing.
@@ -385,7 +386,7 @@ consumers in §7 ask.
 ## Where to read more
 
 - [Queries and their Meaning](/docs/design/semantics) — the predicate
-  and denotation this page plans for, and weakness/bindness.
+  and denotation this page plans for, required statements and bindness.
 - [Evaluating the Fixpoint](/docs/design/evaluation) — the worklist
   fixpoint the resolved sets are handed to.
 - [Partitioning a Materialisation](/docs/design/shards) — the layer forest probes and

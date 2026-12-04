@@ -50,7 +50,7 @@ computable from the command alone
 ([semantics §6](/docs/design/semantics/#denotation)). Selection is
 narrower than that: a row survives only if it also has evidence with what
 **each** of \(c\)'s constraining neighbours selected — its parent, each
-strong child, each label provider, collected as \(\mathrm{Cons}(c)\), so
+required child, each label provider, collected as \(\mathrm{Cons}(c)\), so
 that `func { "a" ; "b" }` asks for a call to both. Writing
 \(\mathrm{sym}(x)\) for the symbol an instance \(x\) belongs to and
 \(\hat{E}_{c,n}\) for the **evidence relation** between

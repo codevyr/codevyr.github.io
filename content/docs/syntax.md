@@ -26,7 +26,7 @@ statement2 {
 A **statement** is the fundamental unit of an Askl query. Each statement contains:
 
 - **Commands**: One or more verbs that define what to select or filter
-- **Scope**: Optional nested statements that define relationships
+- **Scope**: Nested statements in braces, if any, that define relationships
 
 #### Statement Separation
 
@@ -454,13 +454,13 @@ write:
 | `label("name")` / `@name` | Label this statement for reuse |
 | `unnest` | List every descendant, folded symbols included |
 | `nested` | List exactly one structural level |
-| `forced`, `forced(calls)` | The line from the parent is drawn by the query, not read from the index; no condition (see [forced](#forced)) |
-| `some` | The statement is a condition on its parent whatever it names (see [Conditions and listings](#conditions-and-listings)) |
+| `forced`, `forced(calls)` | The line from the parent is drawn by the query, not read from the index; it requires nothing (see [forced](#forced)) |
+| `some` | The statement is required whatever it names (see [Required and optional statements](#required-and-optional-statements)) |
 
 > **Which children filter is stated, not inferred from a marker**: see
-> [Conditions and listings](#conditions-and-listings). A child that
-> names a start filters its parent, any other lists, and `some` makes one
-> filter.
+> [Required and optional statements](#required-and-optional-statements). A
+> child that names a start is required and filters its parent, any other is
+> optional and lists, and `some` makes one required.
 
 ## Boolean Operators
 
@@ -676,26 +676,28 @@ data { context data; { "bar" } }        /* both inner statements are data too */
 data { context data; any(type) { "bar" } }    /* the middle one is any type; bar is data */
 ```
 
-### Conditions and listings {#conditions-and-listings}
+### Required and optional statements {#required-and-optional-statements}
 
 A child either **filters** its parent or only **lists** under it. The rule:
+a statement is **required** when it names a start, is written with `some`,
+or lies between two that do; every other statement is **optional**.
 
-- A child is a **condition** when it starts from something definite: a
+- A child is **required** when it starts from something definite: a
   name, a glob, or a [source](#sources) (`#x`, `search(…)`, `loc(…)`). The
-  parent is kept only if it has such a line to it. Several conditions must
-  all hold.
-- A child is a **listing** otherwise (only a type, a project, a package, a
+  parent is kept only if it has such a line to it. Several required
+  children must all find something.
+- A child is **optional** otherwise (only a type, a project, a package, a
   relationship word, a `not` of a name, or nothing): the parent is kept
-  whatever the listing finds. `{ calls }` lists what the parent calls;
+  whatever the child finds. `{ calls }` lists what the parent calls;
   `{ not "printf" }` lists what it relates to that is not named printf.
   An `or` starts from something only when every part does: `"p" { "x" or
-  macro }` is a listing.
-- **[`some`](#some)** in front turns a listing into a condition: the parent
-  is kept only if the listing finds something. `some` tests the line its
-  own statement names, and is read from the parent's rows (`"vfs_read" {
+  macro }` is optional.
+- **[`some`](#some)** in front makes an optional child required: the
+  parent is kept only if the child finds something. `some` tests the line
+  its own statement names, and is read from the parent's rows (`"vfs_read" {
   some func }` does not read every function). Beside a name it changes
   nothing.
-- An unnamed statement between two named ones is a condition too: in
+- An unnamed statement between two named ones is required too: in
   `dir("/linux/mm") { has func { calls "kfree" } }` the functions are kept
   only if they call kfree, and the directory only if it has such a
   function.
@@ -718,7 +720,7 @@ an error that offers both forms that start from every match:
 
 Braces alone (`{ }`, `{{}}`) start from nothing too and are refused the
 same way. `some` on a top-level statement is refused: it has no parent to
-be a condition on.
+require it.
 
 ### Statements without a relationship word
 
@@ -1002,7 +1004,7 @@ is related by `holds` or `declares`. `field("slot") { refs "my_read" }`:
 `refs` lists only ordinary references (`→`); `field("slot")` holds 1 symbol that `"my_read"` matches (`⇢`): `my_read`. `{ holds … }` or `{ … }` lists it
 ```
 
-**A listing passed over a slot.** This one is about a filter, not a
+**An optional statement passed over a slot.** This one is about a filter, not a
 relationship word. `"via" { func }` lists the functions `via` calls, and `via`
 also calls through a field, which `func` leaves out together with the
 functions stored in it:
@@ -1012,7 +1014,7 @@ functions stored in it:
 ```
 
 The query it gives runs as written. It counts only slots that hold something
-the listing asks for and does not already list, and it is not said under
+the statement asks for and does not already list, and it is not said under
 `has`, `declares`, `holds`, `writes` or `takes`, where no call is asked for.
 
 Under an `or`, a notice is said of the words it is true of: `calls or refs`
@@ -1101,12 +1103,12 @@ something — a generated `kh_put_x` that nobody calls by name, using the
 `my_hash` handed to `KHASH_INIT(x, int, my_hash)` — is passed over the same
 way, and the file still lists `my_hash`.
 
-**A listing says what it left out.** Containment survives folding; a call
+**An optional statement says what it left out.** Containment survives folding; a call
 chain does not. `SYSCALL_DEFINE3(read, …)` generates `__x64_sys_read`, which
 calls `__se_sys_read`, which calls `__do_sys_read` — and nobody ever types the
 middle name, so it is folded. `"__x64_sys_read" { }` therefore lists no callee,
 and `{ "__do_sys_read" }` no caller. So that this does not read as "calls
-nothing", a default listing that passed over folded symbols says so in its
+nothing", an optional statement that passed over folded symbols says so in its
 warnings:
 
 ```
@@ -1121,7 +1123,7 @@ unnest { "__do_sys_read" }           /* upward: on the statement that lists */
 
 The warning counts symbols, names up to three, and reports only what the
 statement would otherwise have listed: `file("/a.c") { has func }` mentions the
-folded functions of the file and not its folded types. A listing that a limit
+folded functions of the file and not its folded types. An optional statement that a limit
 cut says it is [incomplete](#incompleteness) instead, and is not asked what
 else it left out.
 
@@ -1281,7 +1283,7 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 index, and `where` filters it. It makes its statement **binding** — "I want
 instances from this" — which does three things at once: it anchors the
 component (so the anchor rule is satisfied), it makes its own command
-constraining in composition (never a weak echo), and it enumerates
+constraining in composition (never an optional echo), and it enumerates
 everything the filter after `where` allows, bounded by the result budget
 with a truncation warning.
 
@@ -1299,10 +1301,10 @@ what its parent relates to, so it writes its tests alone:
 `all` stands at top level: a statement in braces already starts from what its parent relates to, so write its tests alone (`{ func }`)
 ```
 
-### some (A Condition) {#some}
+### some (required whatever it names) {#some}
 
-`some`, in front of a statement in braces, makes it a condition on its
-parent whatever it names: the parent is kept only if it relates to some
+`some`, in front of a statement in braces, makes it required whatever it
+names: the parent is kept only if it relates to some
 row of the statement, by the line the statement names. The rows are drawn,
 as a named child's are. The word `select` is gone: at top level the form is
 [`all where …`](#all), in braces `some`.
@@ -1320,7 +1322,7 @@ A `some` that fails says why, in the response's warnings:
 /* `some data` found nothing that relates to `"vfs_read"`, so `"vfs_read"` is left out */
 ```
 
-See [Conditions and listings](#conditions-and-listings).
+See [Required and optional statements](#required-and-optional-statements).
 
 ### Name selection (quoted strings)
 
@@ -1650,7 +1652,7 @@ Full-text search over the raw source bytes of every indexed file. Each occurrenc
 search(query, case="smart", whole_word=false, limit=500)
 ```
 
-- `query` — required positional; the string to search for. **≥ 3 characters.**
+- `query` — positional, always given; the string to search for. **≥ 3 characters.**
 - `case` — a string, since it is tri-state: `"smart"` (default), `"sensitive"`, or `"insensitive"`.
 - `whole_word` — boolean: `false` (default, substring match) or `true` (word-boundary match).
 - `limit` — integer ≥ 1, default `500`, applied **per project**: each visible project contributes at most `limit` matches, and the result carries a truncation warning when any project hit it, so you know to narrow.
@@ -1706,7 +1708,7 @@ it is an ordinary statement: `forced project("other") func "child"`,
 braces, read from the index as any other: `"vfs_read" { forced "kfree" { } }`
 lists what `kfree` relates to.
 
-**A drawn line is no condition.** The forced statement is selected by
+**A drawn line requires nothing.** The forced statement is selected by
 itself, as a top-level statement would be. It narrows neither end: the
 parent keeps every symbol it has whatever the forced statement matches,
 and the forced statement is shown even where the parent matched nothing.
@@ -1786,7 +1788,7 @@ label("handlers") "handler" {}
 The `#` prefix is shorthand for `use("...")`.
 
 A label use is a [source](#sources): filter it with `where` and join it with
-`union`. Under a parent it is a [condition](#conditions-and-listings), as a
+`union`. Under a parent it is [required](#required-and-optional-statements), as a
 name is: `"main" { #handlers }` keeps `main` only if it relates to one of the
 handlers.
 
@@ -2053,7 +2055,7 @@ only when the response is assembled.
 
 `limits(symbols=N, listing=M)` overrides the defaults on the statement it
 is written on, and on that statement only; on a [`context` line](#context)
-it holds for every statement of the line's block. At least one of `symbols` or `listing` is required; `0` means
+it holds for every statement of the line's block. At least one of `symbols` or `listing` must be given; `0` means
 unlimited.
 
 - `symbols` — distinct symbols (nodes) the command's selection may ship.
@@ -2109,7 +2111,7 @@ to narrow its neighbours. The fix is what the warning says — a narrower
 query — not pagination.
 
 The warning is said only when a limit cut something out of the answer.
-What the listing leaves out for what it is does not count: on the kernel
+What an optional statement leaves out for what it is does not count: on the kernel
 `macro("EXPORT_SYMBOL_GPL") { }` lists one symbol and says nothing,
 although the macro also refers to 20,817 [folded](#traversal-modes)
 ones. Ask for those with `unnest` and the same query is cut at the cap,
@@ -2127,12 +2129,12 @@ never means the graph is wrong.
 
 ## Query Rules and Validation
 
-### Required Elements
+### A statement must start somewhere
 
 Every top-level statement, with its nested scopes, must start from
 something definite at some nesting level: a name, a glob, or a source
-(`#label`, `search(…)`, `loc(…)`, `all`).  `some` makes a child a
-condition but starts nothing.
+(`#label`, `search(…)`, `loc(…)`, `all`).  `some` makes a child
+required but starts nothing.
 
 **Valid examples:**
 ```askl
@@ -2148,7 +2150,7 @@ match):
 func                /* Constraint only: which functions? */
 project("linux")    /* Constraint only: everything in linux is not a selection */
 func { file }       /* A whole statement of constraints */
-func { some file }  /* `some` makes `file` a condition, and starts nothing */
+func { some file }  /* `some` makes `file` required, and starts nothing */
 "a"; func           /* The second statement starts from nothing */
 {{{{}}}}            /* Structure alone starts from nothing */
 some func           /* `some` on a top-level statement: it has no parent */

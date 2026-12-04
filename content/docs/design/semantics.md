@@ -247,11 +247,11 @@ ambiguity about which way a condition points.
 **What must be evidenced.** Not every neighbour imposes a condition. The
 **constraining neighbours** of \(c\), written \(\mathrm{Cons}(c)\), are
 
-- its parent, if that parent is strong (§9.1);
-- each of its strong children;
+- its parent, if that parent is required (§9.1);
+- each of its required children;
 - each `use()` provider it names.
 
-Weak neighbours (§9.1) are not among them and impose nothing. Every
+Optional neighbours (§9.1) are not among them and impose nothing. Every
 constraining neighbour is a condition in its own right, and a row
 survives only when it has evidence with **every** one of them:
 
@@ -268,8 +268,8 @@ answers, which are unioned into the query's result
 ([From Result to Cache §2](/docs/design/derivation/#decomposition)),
 imposing nothing on each other.
 
-Emptiness is therefore all-or-nothing inside a statement. Every strong
-substatement is joined to the others through strong substatements (§9.1),
+Emptiness is therefore all-or-nothing inside a statement. Every required
+substatement is joined to the others through required substatements (§9.1),
 and each keeps only rows with evidence in all of its constraining
 neighbours, so once one of them is empty, its neighbours empty, and so on
 until every one of them is. The engine reports this once, where it starts: a
@@ -308,8 +308,8 @@ the descent stops.
 [Evaluating the Fixpoint](/docs/design/evaluation) is that descent as an
 algorithm.
 
-\(\mathrm{Cons}(c)\) is settled before any of this begins. Weakness has a
-fixpoint of its own (§9.1), computed over the shape of the query alone and
+\(\mathrm{Cons}(c)\) is settled before any of this begins. Which
+statements are required has a fixpoint of its own (§9.1), computed over the shape of the query alone and
 never over a selection, so the two are stratified rather than mutually
 recursive: which neighbours constrain is decided first, and only then is
 the system above solved.
@@ -362,102 +362,104 @@ graph between the two, and none in the core of §8.
 The graph these kinds induce, and the order it is walked in, belong to
 [Evaluating the Fixpoint](/docs/design/evaluation).
 
-## 9. Weakness and bindness {#weakness-and-bindness}
+## 9. Required statements and bindness {#required-and-bindness}
 
 Two related but distinct properties govern how substatements participate in a
 query, at two different levels.
 
 The language states the first as one rule (decision 7; the user-facing page
-is [Conditions and listings](/docs/syntax/#conditions-and-listings)): **a
-statement is a condition (strong, in the core) when it names a start -- a
-name, a glob, a source -- or is written with `some`, or lies between two
-statements that do; any other statement is a listing (weak).** The engine
-asks that rule in one place (`askld/src/statement/condition.rs`); this
-section says what it means for the composition.
+is [Required and optional statements](/docs/syntax/#required-and-optional-statements)):
+**a statement is required when it names a start -- a name, a glob, a
+source -- is written with `some`, or lies between two that do; the required
+statements of a top-level statement are its core; every other statement is
+optional.** The engine asks that rule in one place
+(`askld/src/statement/role.rs`); this section says what it means for the
+composition.
 
-### 9.1. Weakness (command-level, compositional) {#weakness}
+### 9.1. Required and optional (command-level, compositional) {#required-and-optional}
 
-**Weakness answers: does this command's selection constrain its neighbours?**
-A weak substatement is a display echo — it contributes nodes and edges to the
-result graph, but it never *narrows* a neighbour that has already resolved, so
-an empty match cannot eliminate its parent or children.
-A strong substatement's selection participates in the composition: a parent
-survives only if it actually relates to something the strong child selected.
-It is exactly the strong neighbours that appear in §7's conjunction.
+**The role answers: does this command's selection constrain its neighbours?**
+An optional substatement is a display echo — it contributes nodes and edges to
+the result graph, but it never *narrows* a neighbour that has already
+resolved, so an empty match cannot eliminate its parent or children.
+A required substatement's selection participates in the composition: a parent
+survives only if it actually relates to something the required child
+selected. It is exactly the required neighbours that appear in §7's
+conjunction.
 
-There is one deliberate half-exception, and it runs the other way: a weak
-neighbour may *supply* a selection to a substatement that has none. Supplying
-is not narrowing — it is what carries data through a chain of weak
-intermediaries, as in `{{"a"}}`, where every scope above the leaf is weak and
-only the leaf selects anything. So the rule in full, and the one the engine
-applies on **both** notification edges — parent to child and child to parent —
-is:
+There is one deliberate half-exception, and it runs the other way: an
+optional neighbour may *supply* a selection to a substatement that has none.
+Supplying is not narrowing — it is what carries data through a chain of
+optional intermediaries, as in `{{"a"}}`, where every scope above the leaf is
+optional and only the leaf selects anything. So the rule in full, and the one
+the engine applies on **both** notification edges — parent to child and child
+to parent — is:
 
-> A weak neighbour may seed a substatement that has nothing; it may never
-> narrow one that has already resolved.
+> An optional neighbour may seed a substatement that has nothing; it may
+> never narrow one that has already resolved.
 
-The two edges are stated together on purpose. The same weak command means the
-same thing whichever side of the braces it is written on, so
+The two edges are stated together on purpose. The same optional command means
+the same thing whichever side of the braces it is written on, so
 `X { data }` and `data { X }` both leave `X`
-standing when the weak half matches nothing.
+standing when the optional half matches nothing.
 
-A substatement is a *weakness candidate* when it **starts nothing**: no
-word of it names a start (a name, a glob, or a source: a label use,
-`search(...)`, `loc(...)`, a layer literal), and it is not written with
-`some`. A name is a name wherever it is written — an expression of names,
-`"x" or "y"`, pins a set as tightly as `"x"` does, and makes its command
-constraining even though it is a filter; an `or` names a start only when
-every part does. Type predicates stay structural, so bare `func` and `func
-or data` both leave a command a candidate. `some` makes a statement
-constraining without naming anything: `"vfs_read" { some func }` keeps
-vfs_read only if it relates to a function, and the functions are still
+A substatement **starts something** when a word of it names a start (a name,
+a glob, or a source: a label use, `search(...)`, `loc(...)`, a layer
+literal), or it is written with `some`. A name is a name wherever it is
+written — an expression of names, `"x" or "y"`, pins a set as tightly as
+`"x"` does, and makes its command constraining even though it is a filter;
+an `or` names a start only when every part does. Type predicates stay
+structural, so bare `func` and `func or data` start nothing. `some` makes a
+statement constraining without naming anything: `"vfs_read" { some func }`
+keeps vfs_read only if it relates to a function, and the functions are still
 derived from vfs_read's rows, never enumerated.
 
-Which candidates are weak is decided per top-level statement, on its
+Which of the others are required is decided per top-level statement, on its
 **query graph**: a vertex per substatement, an undirected edge per scope
 nesting and per label use whose provider is in the same statement (a label
 from an earlier statement is an evaluated input, not a neighbour). The
-constraining substatements are always strong. For the rest:
+constraining substatements are always required. For the rest:
 
-> A candidate is strong iff it reaches two different constraining
-> substatements along two routes that share no substatement but itself.
+> A substatement that starts nothing is required iff it reaches two
+> different constraining substatements along two routes that share no
+> substatement but itself.
 
-Joined at the candidate, two such routes are a simple path between two
-constraining substatements, so the strong substatements of a statement are
-exactly the union of those paths — **one strong component per statement**.
-A candidate that bridges two constraining parts joins them; one that only
+Joined at the substatement, two such routes are a simple path between two
+constraining substatements, so the required substatements of a statement are
+exactly the union of those paths — **one core per statement**. A
+substatement that bridges two constraining parts joins them; one that only
 hangs off them is a display echo. Plain reachability would not do: in
 `"a" { func ; "b" }` both routes from `func` leave through `"a"`, so `func`
-bridges nothing and stays weak. (A *minimum* connecting tree would be
+bridges nothing and stays optional. (A *minimum* connecting tree would be
 NP-hard to find and not unique; the union of all simple paths is unique,
 independent of evaluation order, and cheap — a two-unit max-flow per
-candidate.)
+substatement.)
 
-The consequence worth internalising: a candidate between two constraining
-neighbours is strong, whichever side they are on. `func { "a" ; "b" }`
+The consequence worth internalising: a substatement between two constraining
+neighbours is required, whichever side they are on. `func { "a" ; "b" }`
 asks for the functions that call both — so `func { "nonexistent" ; "b" }`
 is empty, not "b's callers": the query asks for nodes matching the
-pattern, and there are none. And a candidate **sandwiched between a
-strong parent and a strong child is strong**. In
+pattern, and there are none. And a substatement **between a required parent
+and a required child is required**. In
 
 ```askl
 all where func {{ "b" }}
 ```
 
-the outer command is strong (`all`), the leaf `"b"` is strong, so the bare
-middle scope — a candidate — has a route to each and constrains: only
-callers of `"b"` that the outer level also relates to survive. Drop the
-`all where` and the outer command is a bare type selector: `"b"` is the only
-constraining substatement left, nothing has two to bridge, and the same
-query becomes an echo that shows *every* caller. Give the outer command a
-name instead of `all where` and it is strong again, by either route.
+the outer command is required (`all`), the leaf `"b"` is required, so the
+bare middle scope has a route to each and constrains: only callers of `"b"`
+that the outer level also relates to survive. Drop the `all where` and the
+outer command is a bare type selector: `"b"` is the only constraining
+substatement left, nothing has two to bridge, and the same query becomes an
+echo that shows *every* caller. Give the outer command a name instead of
+`all where` and it is required again, by either route.
 
 Labels make the graph more than a tree. In
 `func { "a" { @c } ; "b" { #c } }` — an `a` and a `b` that call the same
 callee — the label closes the cycle `func`–`a`–`@c`–`#c`–`b`–`func`, so the
-bare `@c` is strong as well as `func`. (The engine does not yet execute a
+bare `@c` is required as well as `func`. (The engine does not yet execute a
 label use whose provider is in the same statement; it rejects it as a
-circular dependency. The weakness rule is ready for it.)
+circular dependency. The rule is ready for it.)
 
 ### 9.2. Bindness (component-level, outcome) {#bindness}
 
@@ -493,25 +495,26 @@ materialising, which is why it is rejected rather than answered.
 
 `all` (top level only) is the user-visible verb for both properties.
 Inside braces the word that used to be spelled `select` is gone: what it
-made a condition, `some` makes a condition, and `some` anchors nothing (it
-is read from its parent's rows).  For `all`:
+made required, `some` makes required, and `some` anchors nothing (it is
+read from its parent's rows).  For `all`:
 
 - at the **component** level it declares the component binding — and since it carries
   an always-true anchor, an `all`-bearing component is always satisfiable
   (`all where …` enumerates everything its filter allows, bounded by the
   result budget);
-- at its **command** it implies strength — wanting instances *here* means
-  this command's selection participates in the composition, so an
-  `all`-carrying command is never a weakness candidate.
+- at its **command** it makes the command required — wanting instances
+  *here* means this command's selection participates in the composition,
+  so an `all`-carrying command always starts something.
 
-Weakness otherwise keeps its defaults, and one invariant links the two
-levels: **an anchored command is never weak**. Every anchor either is a
+The roles otherwise keep their defaults, and one invariant links the two
+levels: **an anchored command is never optional**. Every anchor either is a
 constraining selector or carries a name constraint, so an anchored command
-fails the candidate test of §9.1 outright. That is what keeps the planner and
+starts something (§9.1) outright. That is what keeps the planner and
 the composition talking about the same query. Wave 0 probes only anchored
 substatements ([Planning §3](/docs/design/planning/#anchors)); refinement
-also resolves candidates, but only through an already-resolved neighbour,
-and a weak candidate has constraining content on at most one side — so the
+also resolves statements that start nothing, but only through an
+already-resolved neighbour, and an optional one has constraining content on
+at most one side — so the
 neighbour it resolved through is the only one it could bind, and that one is
 already resolved. Any constraint the planner derives is a constraint §7's
 conjunction imposes too.

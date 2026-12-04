@@ -28,7 +28,7 @@ Each substatement carries an execution state with four parts: the
 `Necessary` or `Sufficient`
 ([semantics §8](/docs/design/semantics/#dependency-kinds)) — the
 **dependents** to notify when its own selection changes, whether it is
-weak ([semantics §9](/docs/design/semantics/#weakness)), and any
+optional ([semantics §9](/docs/design/semantics/#required-and-optional)), and any
 warnings raised while it ran.
 
 The dependents list is the **notification graph**, and it is the only
@@ -44,7 +44,7 @@ query's nesting and its label references.
 ## 2. The pipeline {#pipeline}
 
 `compute_nodes` runs five steps: build the dependency graph, check
-anchor completeness, mark weak substatements, compute the initial
+anchor completeness, mark optional substatements, compute the initial
 selections, and run the worklist. The fourth step is itself three
 phases per top-level statement, statements in source order —
 **materialise**, **probe**, **read** — and a statement finishes all
@@ -141,11 +141,11 @@ read hit the safety cap is *capped*: it neither narrows a neighbour nor is narro
 in either role, until a retry under a neighbour's constraint brings the read below the cap
 ([Bounded Results](/docs/design/bounded-results)). And rows a statement read under its
 *result budget* may only travel where they cannot narrow an independent selection: a
-neighbour that merely echoes — a bare `{ }`, weak with a weak subtree — derives from them
+neighbour that merely echoes — a bare `{ }`, optional with an optional subtree — derives from them
 freely, while a neighbour with a selection of its own clears the budget before the read,
 because pruning it against rows that stopped at a `LIMIT` would drop correct answers. Label
 resolution always clears it, since layer hashing needs an exact, order-stable id set. The
-fence sits in `notify`, where both ends of the edge are visible, and asks the weakness rule
+fence sits in `notify`, where both ends of the edge are visible, and asks the rule for optional statements
 itself rather than restating it.
 
 Selections are shared by reference and copied on write, and a notification works on a
@@ -228,7 +228,7 @@ is free, and monotonicity is what makes the answer independent of it.
 What is particular here is what sits in the lattice. Selections are
 instance sets closed per symbol, so a round's transfer function is a
 per-symbol semi-join against a neighbour rather than a rule body — and
-weakness ([semantics §9](/docs/design/semantics/#weakness)) lets a node
+the optional role ([semantics §9](/docs/design/semantics/#required-and-optional)) lets a node
 participate in the result without constraining anyone, which none of
 the four vocabularies has a word for.
 

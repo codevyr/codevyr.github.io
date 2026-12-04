@@ -105,7 +105,7 @@ page that owns it.
   ([derivation §2](/docs/design/derivation/#decomposition)).
 - **substatement** — any command-plus-scope node within a statement, at
   any depth. By convention a statement is a substatement of itself, so
-  machinery that is uniform over nodes (weakness, probes, hashes)
+  machinery that is uniform over nodes (roles, probes, hashes)
   is stated once, per substatement. The engine's `Statement` type
   corresponds to *substatement*.
 - **scope** — the `{ }` block of a substatement, holding its children.
@@ -146,15 +146,15 @@ page that owns it.
   top-level statement without one has nothing to narrow and is rejected
   before the query runs
   ([semantics §9.2](/docs/design/semantics/#bindness)).
-- **weakness** — whether a command's selection constrains its
-  neighbours. A weak substatement is a display echo: it contributes
-  nodes and edges, and its parent and children survive whether or not it
-  matches ([semantics §9.1](/docs/design/semantics/#weakness)). A
-  non-constraining substatement that bridges two constraining ones — two
-  routes to them sharing nothing but itself — is strong, so each statement
-  has one strong component; `some` makes a substatement strong whatever it
-  names. An anchored command is always strong
-  ([semantics §9.3](/docs/design/semantics/#select-bridges)).
+- **required**, **optional** — whether a command's selection constrains
+  its neighbours. An optional substatement is a display echo: it
+  contributes nodes and edges, and its parent and children survive whether
+  or not it matches ([semantics §9.1](/docs/design/semantics/#required-and-optional)).
+  A non-constraining substatement that bridges two constraining ones — two
+  routes to them sharing nothing but itself — is required, so the required
+  substatements of each statement form one core; `some` makes a
+  substatement required whatever it names. An anchored command is always
+  required ([semantics §9.3](/docs/design/semantics/#select-bridges)).
 - **bindness** — whether a *component* demands instances at all. A
   binding component wants results and must be satisfiable; a
   non-binding one is structure or directive, and is silently empty
@@ -165,7 +165,7 @@ page that owns it.
   ([Bounded Results](/docs/design/bounded-results)).
 - **capped (selection)** — a selection whose discovery read hit the
   safety cap: flagged, excluded from composition, and warned about —
-  distinct from assembly truncation, which only pages a listing
+  distinct from assembly truncation, which only pages a per-node list
   ([Bounded Results](/docs/design/bounded-results)).
 
 
@@ -204,7 +204,7 @@ page that owns it.
   substatement holds the exact ids of what it probed and reuses them in
   place of that predicate; a **capped** one hit the cap, its fetched ids
   are discarded, and it stays predicate-driven. Only anchored substatements
-  probe, so a resolved neighbour is always a strong one.
+  probe, so a resolved neighbour is always a required one.
 - **role** — the semi-join image of a resolved neighbour's ids under one
   relationship, lifted to symbol level: what that neighbour can reach,
   conjoined into a substatement's predicate to narrow it before it reads
