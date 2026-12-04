@@ -133,7 +133,7 @@ core %2 %3 %4 lines=%5,%6
 
 == execution ==
 limits: read=1000 probe=1000 edge=100
-budgets: target=30000 extent=500000 tests=16 depth=8
+budgets: target=30000 extent=500000 all=10000 tests=48 depth=16
 
 preparation:
 %7 = read cached_read plain miss #bfc7f4e051b644ca nolimit took=0.758ms
@@ -295,7 +295,7 @@ in two places is looked up in the right one:
   listed right under its key;
 - `word`: a bare word: a flag, a read's path, its cache branch, or whether
   the cache answered it (a flag can also stand after a key, as in
-  `root=none`; it is listed here);
+  `largest=none`; it is listed here);
 - `mode`: the mode in the type, after ` : ` or inside `Set<…>`.
 
 The lines are sorted by group, in that order, and then by token. A query
@@ -379,6 +379,7 @@ this section from that file whenever it changes.
 
 | Token | Meaning |
 |---|---|
+| `all=` | the budget of a core nothing names a start of: the most rows its driver and each walk from it read |
 | `along=` | the condition it was read along |
 | `asked=` | how the probe was asked |
 | `asked=bound` | one resolved neighbour by= bound in, one probe per relation through= |
@@ -463,11 +464,11 @@ this section from that file whenever it changes.
 | `walked=` | the neighbour walked, with its instances |
 | `why=` | why it is so: one of the words written after why= |
 | `why=between` | it lies between two statements that are required because they name a start or are written with some |
+| `why=budgeted` | nothing names where to start: the statement with a test of its own, else the one that reads the source all, drives the core; its rows and each walk from them are read to the budget all= (rows=count/budget) |
 | `why=depth` | one of its reads would nest its tests deeper than the budget a read may nest |
 | `why=first` | none was read whole or counted: the first that names a start |
 | `why=fits` | the smallest whole statement whose walks fit their budgets |
 | `why=materialised` | the statement at= materialises a layer |
-| `why=nostart` | nothing names where to start: a name, a glob, or a source that is not all |
 | `why=nowhole` | none was read whole: the smallest that names a start |
 | `why=predicate` | the words of the statement at= are not one predicate the compiler can read |
 | `why=smaller` | its walks fit their budgets and its largest takes less than a quarter of the share of its budget that the one over= takes |
