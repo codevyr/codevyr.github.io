@@ -404,6 +404,7 @@ this section from that file whenever it changes.
 | `for=` | the statement it was issued for |
 | `from=` | the value it is read from |
 | `how=` | how it was read |
+| `how=cutlabel` | the rows a cut label gave it, bound as a test of its rows (with along=, both ways) and read back out against what was kept of from=: every statement of the core is then cut |
 | `how=ids` | its ids read whole; with along=, tested along that condition both ways and read back out against what was kept of from= |
 | `how=own` | its own rows |
 | `how=perrow` | tested per row of from= along the condition along=, not walked: at most per= rows per row and arm, then, for the rows left undecided, what the decided rows did not read of total= per arm; read out from what was kept of from= to the read cap |
@@ -441,6 +442,7 @@ this section from that file whenever it changes.
 | `step=answer` | the edges and the containment drawn between the answer's rows |
 | `step=compiled` | the compiled read it names (compiled:%n), issued for its root |
 | `step=count` | a count of a walk, made to choose a compiled core's root |
+| `step=given` | the rows of the statement's labels that pass its own words, read by id, without a notification |
 | `step=materialise` | making the statement's ephemeral layers |
 | `step=notices` | the warnings and notices said once every statement ran |
 | `step=notify` | a notification from the statement it names (notify:%n), which changed its selection |
