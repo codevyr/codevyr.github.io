@@ -1,0 +1,509 @@
+---
+title: "Reading an Explanation"
+description: "What askld prints for format=explain: the IR of a query, what the engine did with it on the database, the line shape, a worked example, and every token with its meaning"
+weight: 220
+---
+
+An *explanation* is what `askld` prints when you ask it how it answered a
+query instead of for the answer itself. It shows what the engine built from
+the query and every step it then took on the database. Read it when a query is
+slow, when it returns less than you expected, or when you want to know which
+statement the engine started from.
+
+You ask for it with `format=explain` on [`POST /query`](/docs/api#query):
+
+```sh
+curl -s 'http://localhost:3002/query?format=explain' \
+  -H 'Content-Type: text/plain' \
+  --data-binary 'dir("/linux/mm") { some func { "kfree" } }'
+```
+
+The answer is plain text. Two parameters change what it holds:
+`sections=ir` prints only the first block (below), computed from the query
+without running it, and `legend=true` ends the explanation with a
+[legend](#legend) of every word it printed. Both are listed with the other
+[query parameters](/docs/api#query-parameters).
+
+## The two blocks {#blocks}
+
+An explanation starts with the line `askl explain` and the query, each line
+numbered. Then come two blocks.
+
+- **`== IR ==`** is everything the parsed query determines. *IR* stands for
+  *intermediate representation*: the form the engine turns a query into before
+  it reads anything. This block holds every statement of the query with its
+  record (where it is written, whether it is required, the words it wrote, the
+  context it is under), the conditions that join statements, the operands
+  that feed them, and one line per core. It holds nothing about a run: no
+  counts, no times, no rows. The same query always prints the same IR block.
+- **`== execution ==`** is everything that happened on the database, in the
+  order it happened: the caps and budgets of the request, the reads made
+  before the query ran, then for each top-level statement how the engine
+  started it and how it finished it, the value each statement ended with, the
+  reads made after every statement ran, and the answer or the error. A timed
+  explanation (the server's always is) ends with the request's time and its
+  slowest SQL statements.
+
+A *statement* is one selector of the query with its braces; a *top-level
+statement* is one that no braces hold. A statement is *required* when its
+parent can only keep a row if the statement has rows too: it names where to
+start (a name, a glob, a source), it is written with `some`, or it lies
+between two such statements. Every other statement is *optional*: it is
+shown with what its parent kept and removes nothing. The required statements
+of one top-level statement, read together, are its *core*.
+
+## The line shape {#lines}
+
+Every line has the same shape: **an operation, then the one thing it is
+about, then named attributes, then ` : ` and its type.**
+
+```text
+%9 = read %2 step=probe:%8 cached_read plain miss #0c4ac917537b8a26 limit=1001 rows=150 took=2.702ms : whole
+```
+
+Here `%9` is the value's name, `read` the operation, `%2` the subject (the
+statement the read was for), everything up to ` : ` the attributes, and
+`whole` the type.
+
+- A line that starts with `%n = ` names a *value*, numbered in the order
+  printed: the IR's values first, so an execution line can name a statement,
+  a condition or a probe by its number. `Rk = ` names a read the engine
+  planned (a *placed read*). Other lines name nothing: a core, a stop.
+- The *operation* is the first word (`statement`, `condition`, `read`,
+  `probe`, `core`, …). The *subject* follows it: value numbers (`%2`), the
+  query's own words in backticks, or one word.
+- An *attribute* is `key=value` (`rows=150`) or a bare word that is a flag
+  (`nolimit`, `fenced`). `n+` is a count that stopped early: more than n.
+  `n/b` is a count against its budget. `%m(k)` is value `%m` with k
+  instances. `#…` is the shape of a SQL statement: the first 16 hex digits of
+  a hash of its text, the same for every run of that statement.
+- The *type* comes last, after ` : `. In the IR it is the row type
+  (`Set<Instance>`); in the execution it says what a read returned: `whole`
+  (every row it asked for), `cut` (a limit cut rows out: a lower bound) or
+  `runtime` (decided only when read).
+- A line indented five spaces belongs to the line above it: a field of a
+  statement's record, an arm of a walk, a test fused into a read, what a
+  compiled read kept. A line indented seven spaces is an entry of a
+  statement's context.
+- A line ending in a colon is a heading (`probes:`, `placement:`,
+  `start of %2:`). A heading is printed only when something stands under it.
+
+Every word outside backticks is a *token*: one lowercase word that names one
+thing, listed with its meaning in the [vocabulary](#vocabulary). The only
+other text is the query itself under `query:`, the notices under
+`warnings:` and the failure under `error:`, printed as the user gets them.
+
+## A worked example {#example}
+
+This explanation comes from a development server with the Linux kernel
+indexed. The query asks for the functions under `mm/` that refer to `kfree`.
+
+```text
+askl explain
+query:
+   1 | context project("linux"); dir("/linux/mm") { some func { "kfree" } }
+
+== IR ==
+%1 = context `context project("linux")` line=1
+%2 = statement `dir("/linux/mm") { … }` line=1 : Set<Instance>
+     in       top
+     role     required why=start
+     own      `dir("/linux/mm")`
+     relates  none
+     context
+       project `project("linux")` line=1
+%3 = statement `some func { … }` line=1 : Set<Instance>
+     in       %2
+     some
+     role     required why=some
+     own      `func`
+     relates  has|refs|declares|holds bare
+     context
+       project `project("linux")` line=1
+%4 = statement `"kfree"` line=1 : Set<Instance>
+     in       %3
+     role     required why=start
+     own      `"kfree"`
+     relates  has|refs|declares|holds bare
+     context
+       project `project("linux")` line=1
+%5 = condition %3 in=%2 edge=has|refs|declares|holds visits=Reference,Instance : Set<Instance>
+%6 = condition %4 in=%3 edge=has|refs|declares|holds visits=Reference,Instance : Set<Instance>
+core %2 %3 %4 lines=%5,%6
+
+== execution ==
+limits: read=1000 probe=1000 edge=100
+budgets: target=30000 extent=500000 tests=16 depth=8
+
+preparation:
+%7 = read cached_read plain miss #bfc7f4e051b644ca nolimit took=0.758ms
+
+start of %2:
+probes:
+%8 = probe %2 attempt=1 round=0 asked=own : Set<Instance, whole> 150
+%9 = read %2 step=probe:%8 cached_read plain miss #0c4ac917537b8a26 limit=1001 rows=150 took=2.702ms : whole
+%10 = probe %4 attempt=1 round=0 asked=own : Set<Instance, whole> 4
+%11 = read %4 step=probe:%10 cached_read plain miss #70896ac7342d3832 limit=1001 rows=4 took=1.095ms : whole
+counts:
+%12 = read %4 step=count cached_read plain miss #8626da72a95a2e54 nolimit took=9.313ms
+%13 = read %4 step=count cached_read plain miss #80244efea0e09da0 nolimit took=6.638ms
+%14 = read %2 step=count cached_read plain miss #7af75d821f550539 nolimit took=33.476ms
+%15 = read %2 step=count cached_read plain miss #07b42fc0ef87ccf0 nolimit took=28.276ms
+placement:
+core %2 %3 %4 root=%2 why=fits rows=150 largest=102833/500000
+R1 = read %2 driver=own : whole
+R2 = read %4 driver=own : whole
+R3 = read %5 driver=walk from=%2 : whole
+     arm refs kind=extent budget=500000 visits=Reference count=102833
+     arm has kind=extent budget=500000 visits=Instance count=13931
+     test %3 depth=1
+     test %6 depth=2
+     ids %4 fenced
+
+worklist of %2:
+compiled:
+core %2 %3 %4 root=%2
+%16 = compiled %2
+     kept %2 how=ids : Set<Instance, whole> 57
+     kept %3 how=walk along=%5 from=%2 : Set<Instance, whole> 145
+     kept %4 how=ids along=%6 from=%3 : Set<Instance, whole> 4
+%17 = read %2 step=compiled:%16 cached_read plain miss #68bd84a3495491b8 nolimit took=198.256ms
+%18 = read %2 step=rows:%16 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=57 took=3.011ms : whole
+%19 = read %3 step=rows:%16 cached_read persistent miss #de0bbb78f97431e5 limit=1001 rows=145 took=2.601ms : whole
+%20 = read %4 step=rows:%16 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=4 took=5.764ms : whole
+%21 = read %3 step=rows:%16 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=478 took=9.117ms : whole
+%22 = read %2 step=rows:%16 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=478 took=22.651ms : whole
+%23 = read %4 step=rows:%16 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=181 took=4.740ms : whole
+%24 = read %3 step=rows:%16 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=181 took=39.934ms : whole
+%25 = read %4 step=rows:%16 cached_read persistent miss #f1b0ab3afcdbd5c2 limit=1001 rows=0 took=1.722ms : whole
+%26 = read %2 step=rows:%16 cached_read plain miss #455f43fc0dc60017 nolimit took=1.164ms
+%27 = read %2 step=rows:%16 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=123 took=7.278ms : whole
+%28 = read %3 step=rows:%16 cached_read plain miss #455f43fc0dc60017 nolimit took=0.375ms
+%29 = read %3 step=rows:%16 cached_read persistent miss #f1b0ab3afcdbd5c2 limit=1001 rows=123 took=3.361ms : whole
+%30 = read %3 step=rows:%16 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=0 took=4.452ms : whole
+
+results:
+value %2 symbols=1 : Set<Instance, whole> 57
+value %3 symbols=145 : Set<Instance, whole> 145
+value %4 symbols=1 : Set<Instance, whole> 4
+
+after the statements:
+%31 = read step=notices cached_read plain miss #07d3fd81ee72ae52 nolimit took=0.329ms
+%32 = read step=answer cached_read persistent miss #bfcaf53e69af61ff nolimit took=13.355ms
+%33 = read step=answer cached_read persistent miss #1dd4e09a966a2651 nolimit took=4.959ms
+
+answer:
+     totals instances=205 symbols=146 references=668 edges=320 containment=125
+warnings:
+     none
+
+time:
+     request took=328.285ms statements=24 summed=405.327ms
+slowest:
+     slow %17 took=198.256ms for=%2 step=compiled:%16 cached_read plain #68bd84a3495491b8
+     slow %24 took=39.934ms for=%3 step=rows:%16 cached_read persistent #17adc25f033687c1
+     slow %14 took=33.476ms for=%2 step=count cached_read plain #7af75d821f550539
+     slow %15 took=28.276ms for=%2 step=count cached_read plain #07b42fc0ef87ccf0
+     slow %22 took=22.651ms for=%2 step=rows:%16 cached_read persistent #17adc25f033687c1
+```
+
+## How to read it, top to bottom {#reading}
+
+**The IR block.** `%1` is the `context` line: it is numbered where it is
+written, but it is not something the engine reads. What it sets shows in the
+records of the statements it holds for: each of `%2`, `%3` and `%4` has the
+entry `project` under its `context` field. Then the three statements, in the
+order they are written, each with its record:
+
+- `%2`, `dir("/linux/mm")`, is at the top (`in top`). It is required because
+  it names where to start (`why=start`).
+- `%3`, `some func`, is in the braces of `%2` (`in %2`), written with `some`,
+  and required for that reason (`why=some`). No relationship word was
+  written before it, so it relates to `%2` by every relationship the bare
+  braces admit (`has|refs|declares|holds bare`).
+- `%4`, `"kfree"`, is in the braces of `%3` and names a start.
+
+`%5` and `%6` are the conditions: `%5` is how `%3` is reached from `%2`,
+`%6` how `%4` is reached from `%3`. The last line says that the three
+statements form one core joined by those two conditions.
+
+**The execution block.** `limits:` gives the request's caps (a read returns
+at most 1000 rows; each symbol lists at most 100 edges) and `budgets:` how
+far a walk may go before the engine gives up on it. `preparation:` is the one
+read made before the query started.
+
+`start of %2:` is how the engine started the tree of `%2`. First the
+`probes:`: `%8` asked how many instances `%2` selects on its own words
+(`asked=own`) and got exactly 150 (`Set<Instance, whole> 150`); `%9` is the
+SQL statement that probe issued. `%10` and `%11` do the same for `%4`: 4
+instances. Then the `counts:`: four SQL statements that counted how far a
+walk from `%2` or from `%4` would go. Then the `placement:`, the plan the
+engine made from those numbers: read the core from `%2`
+(`root=%2`), because it is the smallest statement read whole whose walks fit
+their budgets (`why=fits`); its largest walk reaches 102833 rows of a budget
+of 500000. `R1` to `R3` are the planned reads: `%2` and `%4` each by their
+own words, and the condition `%5` by a walk from `%2` with two arms (along
+references and along containment), testing `%3` and `%6` inside that walk and
+binding the ids of `%4` into it.
+
+`worklist of %2:` is how the engine finished that tree. The core was read in
+one compiled read, `%16`, issued for its root. What it kept: 57 instances of
+`%2`, 145 of `%3` (walked from `%2` along `%5`) and 4 of `%4`. `%17` is the
+compiled read itself, and `%18` to `%30` read back the rows it kept
+(`step=rows:%16`). Every read in this run was answered by the database, not
+by the result cache (`miss`).
+
+`results:` gives each statement's final value: `%3` ended with 145
+instances of 145 functions, all of them whole (no cap cut them). `after the
+statements:` holds the reads that collected notices and drew the answer's
+edges, and `answer:` the answer's size before the response caps. There were
+no warnings.
+
+`time:` says the request took 328 ms of wall time while its 24 SQL
+statements took 405 ms summed (statements run concurrently, so the sum can
+be larger). `slowest:` lists the five that took longest: here the compiled
+read `%17` took 198 ms, so that is the one to look at first.
+
+## The legend {#legend}
+
+With `legend=true`, the explanation ends with a `legend:` section: one line
+per token the explanation printed, each with its meaning, and no other
+token. An excerpt, for a query like the one above:
+
+```text
+legend:
+     op    core                 a core: the required statements of one top-level statement, read together, joined by their conditions (lines=)
+     field role                 its role, required or optional, and for a required statement why it is required (why=)
+     role  required             it must have rows for its parent to keep a row: it names a start, is written with some, or lies between two that do
+     key   why=                 why it is so: one of the words written after why=
+     key   why=fits             the smallest whole statement whose walks fit their budgets
+     word  cached_read          a read through the result cache
+     mode  whole                it holds every row it asks for
+```
+
+Each line is the group, the token and its meaning, separated by runs of
+spaces. The *group* says where on a line the token stands, so the same word
+in two places is looked up in the right one:
+
+- `op`: the operation, the first word of a line;
+- `field`: a field of a statement's record, the first word of an indented
+  line under a statement;
+- `role`: the word after the field `role`;
+- `entry`: the kind of a context entry, the first word of a line indented
+  under the field `context`;
+- `key`: a key, written `key=`, and each word written after it, `key=word`,
+  listed right under its key;
+- `word`: a bare word: a flag, a read's path, its cache branch, or whether
+  the cache answered it (a flag can also stand after a key, as in
+  `root=none`; it is listed here);
+- `mode`: the mode in the type, after ` : ` or inside `Set<…>`.
+
+The lines are sorted by group, in that order, and then by token. A query
+that does not parse, or is refused before the engine builds its IR, printed
+no token and gets no legend; a query that failed while executing has its
+legend after its `error:`.
+
+## Vocabulary {#vocabulary}
+
+Every token the explanation can print, with its meaning, by group.
+
+<!--
+Copied from askl/askld/explain/legend.txt (the engine's full legend, a golden
+file held by the test `the_full_legend_is_the_golden_file`): one table row
+per line of that file, in its order, token and meaning unchanged. Regenerate
+this section from that file whenever it changes.
+-->
+
+### Operations (`op`) {#vocabulary-op}
+
+| Token | Meaning |
+|---|---|
+| `arm` | one arm of a walk: the relation it walks (refs or has), its kind, its budget, the row type it visits and, when counted, how many it reaches |
+| `compiled` | the compiled read of a core, issued for its root: one SQL statement that walks outward from the root, keeps the rows every condition admits, and reads each statement back out from what its neighbour kept |
+| `condition` | the link by which a statement is reached from its parent (in=) when both are statements of one core, as a read of its own |
+| `context` | a `context` line: numbered among the statements, no instruction of the IR; what it holds shows in the records of the statements it holds for |
+| `core` | a core: the required statements of one top-level statement, read together, joined by their conditions (lines=) |
+| `edgecapped` | how many symbols have more out-edges than the edge cap |
+| `emptied` | the condition that emptied a compiled core which kept nothing, with the statement the fact is said on and the statement it names |
+| `ids` | a statement read whole whose ids are bound into the read above without driving it |
+| `kept` | what the compiled read kept of a statement, and how the statement was read |
+| `operand` | a source of a statement: a label's value, a materialised layer, or every row |
+| `populate` | one SQL statement of a layer's populate transaction |
+| `probe` | a probe of a statement: a read capped at the probe cap that finds how many instances the statement selects |
+| `read` | a read: named Rk, a read the placement planned; named %n, one SQL statement the engine issued |
+| `request` | the request's wall time, and what its statements took summed (they may overlap) |
+| `slow` | one of the SQL statements that took longest |
+| `statement` | a statement of the query, numbered in pre-order: its own words, the line they start on, its row type |
+| `stop` | a statement the placement cannot read, and why |
+| `test` | an instruction fused into the read above as a test, nested depth= levels down |
+| `totals` | the size of the engine's answer, before the request's symbol cap and listing cap are applied |
+| `unplaced` | the instructions the placement left unplaced because their core stopped |
+| `value` | a statement's value: the instances it selected in the end |
+
+### Record fields (`field`) {#vocabulary-field}
+
+| Token | Meaning |
+|---|---|
+| `context` | the record of its block: what the context lines of the blocks around it hold for it |
+| `drawn` | written with forced: a relation to its parent that is drawn and requires nothing |
+| `in` | the statement whose braces hold it; top when none does |
+| `own` | the terms it wrote itself |
+| `quiet` | written with quiet: computed but not drawn, and neither are the statements in its braces |
+| `relates` | its relationship to the statement it is in |
+| `role` | its role, required or optional, and for a required statement why it is required (why=) |
+| `some` | written with some: required, whatever it names |
+
+### Roles (`role`) {#vocabulary-role}
+
+| Token | Meaning |
+|---|---|
+| `optional` | shown with what its parent kept; it removes nothing from it |
+| `required` | it must have rows for its parent to keep a row: it names a start, is written with some, or lies between two that do |
+
+### Context entries (`entry`) {#vocabulary-entry}
+
+| Token | Meaning |
+|---|---|
+| `all` | the all setting in force |
+| `hidden` | a term of the hidden list |
+| `label` | a label in force |
+| `limits` | the limits in force |
+| `nesting` | the nesting setting in force: unnest or nested, from a context line |
+| `package` | the package setting in force |
+| `project` | the project setting in force |
+| `relationship` | the relationship a context line holds for the block |
+| `shown` | a term shown again by unhide |
+| `type` | the type setting in force |
+
+### Keys and the words after them (`key`) {#vocabulary-key}
+
+| Token | Meaning |
+|---|---|
+| `along=` | the condition it was read along |
+| `asked=` | how the probe was asked |
+| `asked=bound` | one resolved neighbour by= bound in, one probe per relation through= |
+| `asked=own` | its own words, bound by no neighbour |
+| `asked=walk` | one neighbour walked=, the others tested= per row |
+| `at=` | the statement it is about |
+| `attempt=` | the attempt's number among the statement's attempts |
+| `budget=` | the budget it is held to: an arm's in the rows it visits, a stop's in tests or levels |
+| `by=` | the neighbour bound in, with its instances |
+| `containment=` | how many containment edges |
+| `count=` | how many rows a count read counted for the arm (n+: more than n) |
+| `depth=` | how many levels down tests nest: a test's level; under budgets:, the most one read may nest; on a stop, how deep a read would nest |
+| `driver=` | what drives the read |
+| `driver=ids` | the ids of its operands, joined when more than one |
+| `driver=kept` | what was kept of the statement it is in |
+| `driver=materialised` | the rows its source materialised into its layer |
+| `driver=own` | its own words, through the index |
+| `driver=value` | the value of a label's statement, read whole |
+| `driver=walk` | a walk from a statement read whole, one arm per relation |
+| `edge=` | on a condition, the relationship words its test admits; under limits:, the edge cap per symbol (0: none) |
+| `edges=` | how many edges the references are drawn as |
+| `extent=` | the budget of an extent walk, in rows |
+| `for=` | the statement it was issued for |
+| `from=` | the value it is read from |
+| `how=` | how it was read |
+| `how=ids` | its ids read whole; with along=, tested along that condition both ways and read back out against what was kept of from= |
+| `how=own` | its own rows |
+| `how=perrow` | tested per row of from= along the condition along=, not walked: at most per= rows per row and arm, then, for the rows left undecided, what the decided rows did not read of total= per arm; read out from what was kept of from= to the read cap |
+| `how=walk` | walked along the condition along=, read back out from what was kept of from= |
+| `in=` | the statement it is reached from |
+| `instances=` | how many instances the answer holds |
+| `kind=` | the kind of the walk |
+| `kind=extent` | a walk of an extent: its budget is in the rows it visits |
+| `kind=target` | a walk from a target: its budget is in references |
+| `largest=` | its counted walk that takes the largest share of its budget: count/budget |
+| `limit=` | the limit its rows are compared with: as many rows as the limit means it was cut |
+| `line=` | the line of the query it is written on, as numbered under query: |
+| `lines=` | the conditions that join the statements of the core |
+| `neighbour=` | the statement the fact names |
+| `over=` | the statement written before it that it was chosen over |
+| `overlargest=` | the largest walk of the statement over=: count/budget |
+| `per=` | how many rows one row may read per arm |
+| `probe=` | the probe cap: a probe resolves at most this many instances |
+| `read=` | the read cap: the most rows a read returns; a read that reaches it is cut |
+| `receiver=` | the statement the fact is said on |
+| `references=` | how many references |
+| `root=` | the statement the core is read from |
+| `round=` | the probe round: 0 is the first wave, later rounds refine |
+| `rows=` | how many rows: on a placed core, its root's; on a read, how many it returned (?: it never returned) |
+| `source=` | where its rows come from |
+| `source=all` | every row |
+| `source=label` | the value of the statement that defines the label |
+| `source=materialised` | the rows a source materialised into an ephemeral layer |
+| `source=undefined` | a label that no statement defines |
+| `stage=` | when it runs beside its statement |
+| `stage=after` | read after the core: an optional statement |
+| `stage=before` | read before its statement: an operand |
+| `statements=` | how many SQL statements |
+| `step=` | the step it was issued in |
+| `step=answer` | the edges and the containment drawn between the answer's rows |
+| `step=compiled` | the compiled read it names (compiled:%n), issued for its root |
+| `step=count` | a count of a walk, made to choose a compiled core's root |
+| `step=materialise` | making the statement's ephemeral layers |
+| `step=notices` | the warnings and notices said once every statement ran |
+| `step=notify` | a notification from the statement it names (notify:%n), which changed its selection |
+| `step=own` | the statement's own read |
+| `step=probe` | issued for the probe it names (probe:%n) |
+| `step=rows` | what the compiled read it names (rows:%n) kept of the statement, read back with its families |
+| `summed=` | what they took summed |
+| `symbols=` | how many symbols |
+| `target=` | the budget of a walk from a target, in references |
+| `tested=` | the neighbours tested per row, with their instances |
+| `tests=` | how many tests: under budgets:, the most one read may hold; on a stop, how many a read would hold |
+| `text=` | the source as written |
+| `through=` | the relations probed through |
+| `took=` | how long it took |
+| `total=` | how many rows all rows together may read per arm |
+| `unfinished=` | how many never finished |
+| `visits=` | the row types its read visits |
+| `walked=` | the neighbour walked, with its instances |
+| `why=` | why it is so: one of the words written after why= |
+| `why=between` | it lies between two statements that are required because they name a start or are written with some |
+| `why=depth` | one of its reads would nest its tests deeper than the budget a read may nest |
+| `why=first` | none was read whole or counted: the first that names a start |
+| `why=fits` | the smallest whole statement whose walks fit their budgets |
+| `why=materialised` | the statement at= materialises a layer |
+| `why=nostart` | nothing names where to start: a name, a glob, or a source that is not all |
+| `why=nowhole` | none was read whole: the smallest that names a start |
+| `why=predicate` | the words of the statement at= are not one predicate the compiler can read |
+| `why=smaller` | its walks fit their budgets and its largest takes less than a quarter of the share of its budget that the one over= takes |
+| `why=smallest` | the smallest statement read whole |
+| `why=some` | written with some: required, whatever it names |
+| `why=source` | the statement at= reads a source |
+| `why=start` | it names where to start: a name, a glob, or a source that is not all |
+| `why=stop` | the placement stops at the statement at= |
+| `why=tests` | one of its reads would hold more tests than the budget a read may hold |
+| `why=unfit` | the smallest whole statement; no candidate's walks fit their budgets |
+
+### Bare words (`word`) {#vocabulary-word}
+
+| Token | Meaning |
+|---|---|
+| `bare` | no relationship word was written: the edge read is the bare one |
+| `cached_read` | a read through the result cache |
+| `carried` | the words reach the braces below too |
+| `direct_load` | a read that bypasses the result cache |
+| `ephemeral` | the ephemeral half of a layered read |
+| `fenced` | read apart, as a materialised part of the SQL statement: on an arm, read no further than its budget |
+| `fetch_more` | a page fetched after the first |
+| `hit` | the result cache answered it |
+| `layer_populate` | a statement of a layer's populate transaction |
+| `miss` | the database answered it |
+| `nolimit` | no limit: it returns what it asks for |
+| `none` | nothing: no statement, no term, no relationship, no walk counted |
+| `ordered` | it returned as many rows as its limit, in order |
+| `persistent` | the persistent half of a layered read |
+| `plain` | the plain branch: no layer |
+| `top` | at the top level: in no statement's braces |
+| `unordered` | it returned as many rows as its limit, in no order |
+| `worklist` | answered by the worklist, statement by statement, not by a compiled read |
+
+### Modes (`mode`) {#vocabulary-mode}
+
+| Token | Meaning |
+|---|---|
+| `cut` | a limit cut something out of it: a lower bound |
+| `runtime` | decided when read: not counted to its budget |
+| `whole` | it holds every row it asks for |
