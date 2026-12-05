@@ -1013,6 +1013,16 @@ The query it gives runs as written. It counts only slots that hold something
 the statement asks for and does not already list, and it is not said under
 `has`, `declares`, `holds`, `writes` or `takes`, where no call is asked for.
 
+Where a slot holds more than one read takes (on the kernel,
+`file_operations.read` holds thousands of functions) and the statement has
+statements in its braces, what the slot holds is not checked against them:
+the notice is said at once, with "at least", and says so. Following the slot
+may or may not list more than the answer does; the query it offers tells:
+
+```
+`func` passed over at least 1 slot that `"vfs_read"` calls through: `file_operations.read`; what it holds was not checked against the statements below, there is too much to check. To follow it, write `calls field` in place of this statement, and this statement, with `holds`, in its braces
+```
+
 Under an `or`, a notice is said of the words it is true of: `calls or refs`
 says nothing about unstated roles, because `refs` lists those references
 anyway.
