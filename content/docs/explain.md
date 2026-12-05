@@ -235,8 +235,10 @@ read may hold (`tests=`) and how deep they may nest (`depth=`). A core whose
 one read would go past those two is not refused: it is read in stages, each
 statement by itself from the ids of its whole neighbours, round by round
 (`stages of …:`, `round 1:`, the stage reads `S1`, `S2`, …), and then once
-as any other; a stage cut by a limit makes every statement of the core say
-"at least N". `preparation:` is the one read made before the query
+as any other. A stage cut by a limit is read again with the statements
+around it as one read (a *ring*, `stage=ring`), growing one statement
+further at a time while that read stays within the limits of one read; a
+stage still cut then makes every statement of the core say "at least N". `preparation:` is the one read made before the query
 started.
 
 `start of %2:` is how the engine started the tree of `%2`. First the
@@ -446,6 +448,7 @@ this section from that file whenever it changes.
 | `stage=` | when it runs beside its statement |
 | `stage=after` | read after the core: an optional statement |
 | `stage=before` | read before its statement: an operand |
+| `stage=ring` | a ring of a core too big for one read: a cut stage's statement read in one read with the pending statements around it (its tests), from from=, bound by the ids of the whole statements beyond them; whole, each of them is whole |
 | `stage=staged` | a stage of a core too big for one read: the statement read by itself, walked to from=, bound by the ids of the other statements it is next to that are whole (or, with none, of those handed on) |
 | `statements=` | how many SQL statements |
 | `step=` | the step it was issued in |
