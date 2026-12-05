@@ -474,7 +474,6 @@ this section from that file whenever it changes.
 | `why=smaller` | its walks fit their budgets and its largest takes less than a quarter of the share of its budget that the one over= takes |
 | `why=smallest` | the smallest statement read whole |
 | `why=some` | written with some: required, whatever it names |
-| `why=source` | the statement at= reads a source |
 | `why=start` | it names where to start: a name, a glob, or a source that is not all |
 | `why=stop` | the placement stops at the statement at= |
 | `why=tests` | one of its reads would hold more tests than the budget a read may hold |
