@@ -68,7 +68,8 @@ statement the read was for), everything up to ` : ` the attributes, and
 - A line that starts with `%n = ` names a *value*, numbered in the order
   printed: the IR's values first, so an execution line can name a statement,
   a condition or a probe by its number. `Rk = ` names a read the engine
-  planned (a *placed read*). Other lines name nothing: a core, a stop.
+  planned (a *placed read*), `Sk = ` a stage read it planned for a core too
+  big for one read. Other lines name nothing: a core, a stop.
 - The *operation* is the first word (`statement`, `condition`, `read`,
   `probe`, `core`, …). The *subject* follows it: value numbers (`%2`), the
   query's own words in backticks, or one word.
@@ -229,8 +230,14 @@ statements form one core joined by those two conditions.
 
 **The execution block.** `limits:` gives the request's caps (a read returns
 at most 1000 rows; each symbol lists at most 100 edges) and `budgets:` how
-far a walk may go before the engine gives up on it. `preparation:` is the one
-read made before the query started.
+far a walk may go before the engine gives up on it, and how many tests one
+read may hold (`tests=`) and how deep they may nest (`depth=`). A core whose
+one read would go past those two is not refused: it is read in stages, each
+statement by itself from the ids of its whole neighbours, round by round
+(`stages of …:`, `round 1:`, the stage reads `S1`, `S2`, …), and then once
+as any other; a stage cut by a limit makes every statement of the core say
+"at least N". `preparation:` is the one read made before the query
+started.
 
 `start of %2:` is how the engine started the tree of `%2`. First the
 `probes:`: `%8` asked how many instances `%2` selects on its own words
@@ -330,7 +337,7 @@ this section from that file whenever it changes.
 | `operand` | a source of a statement: a label's value, a materialised layer, or every row |
 | `populate` | one SQL statement of a layer's populate transaction |
 | `probe` | a probe of a statement: a read capped at the probe cap that finds how many instances the statement selects |
-| `read` | a read: named Rk, a read the placement planned; named %n, one SQL statement the engine issued |
+| `read` | a read: named Rk, a read the placement planned; named Sk, a stage read the placement planned for a core read in stages; named %n, one SQL statement the engine issued |
 | `request` | the request's wall time, and what its statements took summed (they may overlap) |
 | `slow` | one of the SQL statements that took longest |
 | `statement` | a statement of the query, numbered in pre-order: its own words, the line they start on, its row type |
@@ -385,7 +392,6 @@ this section from that file whenever it changes.
 | `asked=bound` | one resolved neighbour by= bound in, one probe per relation through= |
 | `asked=own` | its own words, bound by no neighbour |
 | `asked=walk` | one neighbour walked=, the others tested= per row |
-| `at=` | the statement it is about |
 | `attempt=` | the attempt's number among the statement's attempts |
 | `budget=` | the budget it is held to: an arm's in the rows it visits, a stop's in tests or levels |
 | `by=` | the neighbour bound in, with its instances |
@@ -406,9 +412,11 @@ this section from that file whenever it changes.
 | `from=` | the value it is read from |
 | `how=` | how it was read |
 | `how=cutlabel` | the rows a cut label gave it, bound as a test of its rows (with along=, both ways) and read back out against what was kept of from=: every statement of the core is then cut |
+| `how=cutstaged` | the rows a cut stage kept of it, handed on cut: bound as a test of its rows (with along=, both ways) and read back out against what was kept of from=; every statement of the core is then cut |
 | `how=ids` | its ids read whole; with along=, tested along that condition both ways and read back out against what was kept of from= |
 | `how=own` | its own rows |
 | `how=perrow` | tested per row of from= along the condition along=, not walked: at most per= rows per row and arm, then, for the rows left undecided, what the decided rows did not read of total= per arm; read out from what was kept of from= to the read cap |
+| `how=staged` | its ids, given by a whole stage of its core (a core too big for one read): with along=, tested along that condition both ways and read back out against what was kept of from= |
 | `how=walk` | walked along the condition along=, read back out from what was kept of from= |
 | `in=` | the statement it is reached from |
 | `instances=` | how many instances the answer holds |
@@ -438,6 +446,7 @@ this section from that file whenever it changes.
 | `stage=` | when it runs beside its statement |
 | `stage=after` | read after the core: an optional statement |
 | `stage=before` | read before its statement: an operand |
+| `stage=staged` | a stage of a core too big for one read: the statement read by itself, walked to from=, bound by the ids of the other statements it is next to that are whole (or, with none, of those handed on) |
 | `statements=` | how many SQL statements |
 | `step=` | the step it was issued in |
 | `step=after` | an optional statement read from the final rows of the statement it names (after:%n), its neighbour toward its core, once its tree's cores are final |
@@ -451,6 +460,7 @@ this section from that file whenever it changes.
 | `step=own` | the statement's own read |
 | `step=probe` | issued for the probe it names (probe:%n) |
 | `step=rows` | what the compiled read it names (rows:%n) kept of the statement, read back with its families |
+| `step=stage` | the stage read it names (stage:Sk): the statement read by itself, a stage of a core too big for one read |
 | `summed=` | what they took summed |
 | `symbols=` | how many symbols |
 | `target=` | the budget of a walk from a target, in references |
@@ -466,6 +476,7 @@ this section from that file whenever it changes.
 | `why=` | why it is so: one of the words written after why= |
 | `why=between` | it lies between two statements that are required because they name a start or are written with some |
 | `why=budgeted` | nothing names where to start: the statement with a test of its own, else the one that reads the source all, drives the core; its rows and each walk from them are read to the budget all= (rows=count/budget) |
+| `why=cutstaged` | none was read whole: the smallest a cut stage of the core handed on (rows=: the rows it kept, n+) |
 | `why=depth` | one of its reads would nest its tests deeper than the budget a read may nest |
 | `why=first` | none was read whole or counted: the first that names a start |
 | `why=fits` | the smallest whole statement whose walks fit their budgets |
@@ -474,7 +485,6 @@ this section from that file whenever it changes.
 | `why=smallest` | the smallest statement read whole |
 | `why=some` | written with some: required, whatever it names |
 | `why=start` | it names where to start: a name, a glob, or a source that is not all |
-| `why=stop` | the placement stops at the statement at= |
 | `why=tests` | one of its reads would hold more tests than the budget a read may hold |
 | `why=unfit` | the smallest whole statement; no candidate's walks fit their budgets |
 
@@ -499,7 +509,6 @@ this section from that file whenever it changes.
 | `plain` | the plain branch: no layer |
 | `top` | at the top level: in no statement's braces |
 | `unordered` | it returned as many rows as its limit, in no order |
-| `worklist` | answered by the worklist, statement by statement, not by a compiled read |
 
 ### Modes (`mode`) {#vocabulary-mode}
 
