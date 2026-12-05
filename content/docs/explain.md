@@ -470,7 +470,6 @@ this section from that file whenever it changes.
 | `why=first` | none was read whole or counted: the first that names a start |
 | `why=fits` | the smallest whole statement whose walks fit their budgets |
 | `why=nowhole` | none was read whole: the smallest that names a start |
-| `why=predicate` | the words of the statement at= are not one predicate the compiler can read |
 | `why=smaller` | its walks fit their budgets and its largest takes less than a quarter of the share of its budget that the one over= takes |
 | `why=smallest` | the smallest statement read whole |
 | `why=some` | written with some: required, whatever it names |
