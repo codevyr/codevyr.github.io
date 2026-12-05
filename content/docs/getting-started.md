@@ -299,14 +299,13 @@ first:
   `` `some type` found nothing that relates to `"main"`, so `"main"` is left out ``.
 - **A cut answer.** `project("linux") { "printk" }` asks for everything that
   refers to `printk`, which is more than the engine reads at once. The graph
-  is drawn from what was read, and the warning says the answer is incomplete:
-  ``too many results in `project("linux") { "printk" }`: this part of the
-  graph is incomplete. Narrow it with a name or glob, a type filter,
-  `hide(...)`, `project(...)`, or fewer hops``. When the statements of a
-  nested query are read together, the warning counts what was kept instead:
-  ``at least 1001 in `some func`: the read that found them stopped at its
-  limit, so each is a true match and there may be more``. Every symbol shown
-  is a true match; more may exist.
+  is drawn from what was read, and the warning counts what was kept:
+  ``at least 339 in `project("linux")`: the read that found them stopped at
+  its limit, so each is a true match and there may be more. Narrow it with a
+  name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops``.
+  Every symbol shown is a true match; more may exist. A statement read by
+  itself, such as `g"*_lock"`, says ``too many results in `g"*_lock"`: this
+  part of the graph is incomplete`` instead.
 
 The **IR** tab shows how the engine read the last query: each statement,
 whether it is required or optional, and the words that hold for it. Hover over
@@ -331,7 +330,8 @@ what the engine did on the database.
   other symbols were found but not shown. Narrow the query with a project, a
   type word or `hide(…)`, or raise the limit with
   [`limits(symbols=…)`](/docs/syntax/#limits-verb). A *cut* answer, with the
-  warning "too many results", is different: there the engine did not read
+  warning "at least N", "none found … there may be some" or "too many
+  results", is different: there the engine did not read
   everything, and only a narrower query helps.
 - **Nothing found.** Read the Problems tab first. If it is empty, check the
   project, the type word and the spelling: names match exactly, and a hidden
