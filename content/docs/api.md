@@ -141,13 +141,14 @@ Field notes:
   the nearest existing names for a typo. `name_exists` says the name is
   real and a filter or scope excluded it.
 
-  Two kinds say an answer was cut. A statement whose *discovery* read hit
-  the safety cap carries ``too many results in `<statement>`: this part of
-  the graph is incomplete``, or, when the statements of a nested query were
-  read together, ``at least N in `<statement>`: …`` (each row shown is a
-  true match; more may exist), or ``none found in `<statement>` within the
-  read's limit; there may be some`` when the read kept no row: the symbol
-  set itself may be missing entries,
+  Two kinds say an answer was cut. A statement read by itself whose
+  *discovery* read hit the safety cap carries ``too many results in
+  `<statement>`: this part of the graph is incomplete``. A statement of a
+  nested query read together with others, or an optional statement whose
+  own read or whose neighbour was cut, carries ``at least N in
+  `<statement>`: …`` (each row shown is a true match; more may exist), or
+  ``none found in `<statement>` within the read's limit; there may be
+  some`` when it kept no row: the symbol set itself may be missing entries,
   and the fix is a narrower query, not pagination. A statement whose leaf read
   stopped at the result budget instead (eight times its symbol limit)
   carries `results were bounded to N rows by the server result budget and
