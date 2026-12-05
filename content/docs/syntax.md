@@ -2097,12 +2097,12 @@ nearer line over a farther one, per field.
 ### Discovery caps and the incompleteness warning {#incompleteness}
 
 Separately from the result budget, every SQL read the engine performs is
-capped for safety. When a statement's *discovery* read hits that cap —
-the engine could not even enumerate everything that matches — the result
-carries the warning:
+capped for safety. When the *discovery* read of a statement read by
+itself hits that cap — the engine could not even enumerate everything that
+matches — the result carries the warning:
 
 ```text
-too many results in `{ "printk" }`: this part of the graph is incomplete.
+too many results in `g"*_lock"`: this part of the graph is incomplete.
 Narrow it with a name or glob, a type filter, `hide(...)`,
 `project(...)`, or fewer hops
 ```
@@ -2119,6 +2119,11 @@ at least 1001 in `some func`: the read that found them stopped at its
 limit, so each is a true match and there may be more. Narrow it with a
 name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
 ```
+
+An optional statement whose own read stops at its limit, or whose
+neighbour's did, says the same: `{ "printk" }` says ``at least 339 in
+`{ "printk" }`: …``, and one that kept nothing says ``none found in
+`<statement>` within the read's limit; there may be some``.
 
 Every row shown for that statement is a true match of the whole query;
 rows may be missing. The response is marked `incomplete` as above.
