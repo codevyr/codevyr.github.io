@@ -134,7 +134,7 @@ core %2 %3 %4 lines=%5,%6
 
 == execution ==
 limits: read=1000 probe=1000 edge=100
-budgets: target=30000 extent=500000 all=10000 tests=48 depth=16
+budgets: target=30000 extent=500000 all=10000 tests=48 depth=8
 
 preparation:
 %7 = read cached_read plain miss #bfc7f4e051b644ca nolimit took=0.758ms
