@@ -1299,10 +1299,14 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 index, and `where` filters it. A statement that starts from `all` names a
 start, so it is [required](#required-and-optional-statements). Alone, it
 enumerates everything the filter after `where` allows, bounded by the result
-budget with a truncation warning. When a statement in its braces names a
-start (`all where func { "kfree" }`), `all` is not enumerated: its rows are
-the ones reached from that statement, tested by the filter after `where`,
-and a reach that stops at its budget says "at least N". When nothing in its
+budget with a truncation warning. With statements in its braces it is read
+as any statement is. When what the filter allows fits the result budget
+(`all where func("main") { some func }`), those rows are the start, exactly
+as if `all where` were not written. When it does not fit and a statement in
+its braces names a start (`all where func { "kfree" }`), `all` is not
+enumerated: its rows are the ones reached from that statement, tested by the
+filter after `where`, and a reach that stops at its budget says "at least
+N". When nothing in its
 braces names a start (`all { some func }`), the read starts from a
 statement that writes a test of its own (here the functions; `all` itself
 only when nothing does, as in `all { some }`) and reads at most 10,000 rows
