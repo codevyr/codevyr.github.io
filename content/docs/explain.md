@@ -388,6 +388,7 @@ this section from that file whenever it changes.
 
 | Token | Meaning |
 |---|---|
+| `actual=` | on a placed read, how many rows of the statement its kept= counts the executed read kept after the rest of its read narrowed them: at most what it kept itself, so it contradicts kept= only by exceeding its upper end |
 | `all=` | the budget of a core nothing names a start of: the most rows its driver and each walk from it read |
 | `along=` | the condition it was read along |
 | `asked=` | how the probe was asked |
@@ -422,9 +423,16 @@ this section from that file whenever it changes.
 | `how=walk` | walked along the condition along=, read back out from what was kept of from= |
 | `in=` | the statement it is reached from |
 | `instances=` | how many instances the answer holds |
+| `kept=` | on a placed read, what the estimator said it keeps of the statement it reads (a walk: the statement it reaches) before it ran: n measured, l..h or ..h a bound, l.. at least l, ~g a guess, ? unknown |
 | `kind=` | the kind of the walk |
 | `kind=extent` | a walk of an extent: its budget is in the rows it visits |
 | `kind=target` | a walk from a target: its budget is in references |
+| `known=` | on a placed read, how its work= and its kept= are known, in that order: measured, bound, atleast, guess or unknown |
+| `known=atleast` | at least a lower end above zero, from counts; no upper end (a guess beside it is printed ~g) |
+| `known=bound` | at most an upper end, from counts, and at least a lower end when one is given |
+| `known=guess` | only a guess: no upper end and no lower end above zero; never checked |
+| `known=measured` | exactly: counted, or read whole |
+| `known=unknown` | nothing is known of it |
 | `largest=` | its counted walk that takes the largest share of its budget: count/budget |
 | `limit=` | the limit its rows are compared with: as many rows as the limit means it was cut |
 | `line=` | the line of the query it is written on, as numbered under query: |
@@ -490,6 +498,7 @@ this section from that file whenever it changes.
 | `why=start` | it names where to start: a name, a glob, or a source that is not all |
 | `why=tests` | one of its reads would hold more tests than the budget a read may hold |
 | `why=unfit` | the smallest whole statement; no candidate's walks fit their budgets |
+| `work=` | on a placed read, what the estimator said it reads before it ran: per arm of a walk (one for an own read), in order, the rows over the budget they are a share of, rows/budget; the rows n measured, l..h or ..h a bound, l.. at least l, ~g a guess, ? unknown |
 
 ### Bare words (`word`) {#vocabulary-word}
 
