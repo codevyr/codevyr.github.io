@@ -137,24 +137,24 @@ limits: read=1000 probe=1000 edge=100
 budgets: target=30000 extent=500000 all=10000 tests=48 depth=8
 
 preparation:
-%7 = read cached_read plain miss #bfc7f4e051b644ca nolimit took=0.545ms
+%7 = read cached_read plain miss #bfc7f4e051b644ca nolimit took=0.789ms
 
 start of %2:
 probes:
 %8 = probe %2 : Set<Instance, whole> 150
-%9 = read %2 step=probe:%8 cached_read plain miss #0c4ac917537b8a26 limit=1001 rows=150 took=6.066ms : whole
+%9 = read %2 step=probe:%8 cached_read plain miss #0c4ac917537b8a26 limit=1001 rows=150 took=1.366ms : whole
 %10 = probe %4 : Set<Instance, whole> 4
-%11 = read %4 step=probe:%10 cached_read plain miss #70896ac7342d3832 limit=1001 rows=4 took=0.760ms : whole
+%11 = read %4 step=probe:%10 cached_read plain miss #70896ac7342d3832 limit=1001 rows=4 took=0.694ms : whole
 counts:
-%12 = read %4 step=count cached_read plain miss #8626da72a95a2e54 nolimit took=29.810ms
-%13 = read %4 step=count cached_read plain miss #80244efea0e09da0 nolimit took=3.639ms
+%12 = read %4 step=count cached_read plain miss #8626da72a95a2e54 nolimit took=45.608ms
+%13 = read %4 step=count cached_read plain miss #80244efea0e09da0 nolimit took=2.866ms
 placement:
 core %2 %3 %4 root=%2 why=cheapest rows=150
      alternative %2 work=150/500000,~150/500000,~150/500000
      alternative %4 work=4/500000,30001..~30001/30000,8/500000 : cut
 R1 = read %2 driver=own work=150/500000 kept=150 known=measured,measured actual=57 : whole
 R2 = read %4 driver=own work=4/500000 kept=4 known=measured,measured actual=4 : whole
-R3 = read %5 driver=walk from=%2 work=~150/500000,~150/500000 kept=? known=guess,unknown actual=145 : runtime
+R3 = read %5 driver=walk from=%2 work=~150/500000,~150/500000 kept=? known=guess,unknown actual=145 walked=103893/500000,13931/500000 : runtime
      arm refs kind=extent budget=500000 visits=Reference
      arm has kind=extent budget=500000 visits=Instance
      test %3 depth=1
@@ -168,20 +168,20 @@ core %2 %3 %4 root=%2
      kept %2 how=ids : Set<Instance, whole> 57
      kept %3 how=walk along=%5 from=%2 : Set<Instance, whole> 145
      kept %4 how=ids along=%6 from=%3 : Set<Instance, whole> 4
-%15 = read %2 step=compiled:%14 cached_read plain miss #b623ec463b71d9cf nolimit took=287.968ms
-%16 = read %2 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=57 took=2.083ms : whole
-%17 = read %3 step=rows:%14 cached_read persistent miss #de0bbb78f97431e5 limit=1001 rows=145 took=2.557ms : whole
-%18 = read %4 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=4 took=1.341ms : whole
-%19 = read %4 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=181 took=2.686ms : whole
-%20 = read %2 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=475 took=23.528ms : whole
-%21 = read %3 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=475 took=12.507ms : whole
-%22 = read %4 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=0 took=0.463ms : whole
-%23 = read %3 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=181 took=48.935ms : whole
-%24 = read %2 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=1.166ms
-%25 = read %2 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=123 took=5.490ms : whole
-%26 = read %3 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=0.470ms
-%27 = read %3 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=123 took=3.525ms : whole
-%28 = read %3 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=0 took=3.767ms : whole
+%15 = read %2 step=compiled:%14 cached_read plain miss #9fa0024d86003889 nolimit took=251.576ms
+%16 = read %2 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=57 took=1.356ms : whole
+%17 = read %3 step=rows:%14 cached_read persistent miss #de0bbb78f97431e5 limit=1001 rows=145 took=3.098ms : whole
+%18 = read %4 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=4 took=1.518ms : whole
+%19 = read %2 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=475 took=20.256ms : whole
+%20 = read %4 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=181 took=3.113ms : whole
+%21 = read %3 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=475 took=11.853ms : whole
+%22 = read %4 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=0 took=0.647ms : whole
+%23 = read %3 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=181 took=38.603ms : whole
+%24 = read %2 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=1.147ms
+%25 = read %2 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=123 took=4.179ms : whole
+%26 = read %3 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=0.467ms
+%27 = read %3 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=123 took=2.225ms : whole
+%28 = read %3 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=0 took=5.616ms : whole
 
 results:
 value %2 symbols=1 : Set<Instance, whole> 57
@@ -189,15 +189,15 @@ value %3 symbols=145 : Set<Instance, whole> 145
 value %4 symbols=1 : Set<Instance, whole> 4
 
 after the statements:
-%29 = read step=notices cached_read plain miss #07d3fd81ee72ae52 nolimit took=0.186ms
-%30 = read step=notices cached_read persistent miss #f943556e336374ce limit=1001 rows=57 took=0.880ms : whole
-%31 = read step=notices cached_read plain miss #895e7f1c2db1107c limit=1001 rows=55 took=24.531ms : whole
-%32 = read step=notices cached_read persistent miss #5c127780c4bbecdd limit=1001 rows=55 took=1.089ms : whole
-%33 = read step=notices cached_read plain miss #d9ba5fd9f276efee limit=1001 rows=581 took=23.718ms : whole
-%34 = read step=notices cached_read persistent miss #ea4801fe68b68573 limit=1001 rows=1001 unordered took=7.688ms : cut
-%35 = read step=notices cached_read plain miss #88a52008b61f89fc limit=1001 rows=1 took=34.856ms : whole
-%36 = read step=answer cached_read persistent miss #bfcaf53e69af61ff nolimit took=13.919ms
-%37 = read step=answer cached_read persistent miss #1dd4e09a966a2651 nolimit took=3.742ms
+%29 = read step=notices cached_read plain miss #07d3fd81ee72ae52 nolimit took=0.201ms
+%30 = read step=notices cached_read persistent miss #f943556e336374ce limit=1001 rows=57 took=0.823ms : whole
+%31 = read step=notices cached_read plain miss #895e7f1c2db1107c limit=1001 rows=55 took=30.832ms : whole
+%32 = read step=notices cached_read persistent miss #5c127780c4bbecdd limit=1001 rows=55 took=1.487ms : whole
+%33 = read step=notices cached_read plain miss #d9ba5fd9f276efee limit=1001 rows=581 took=20.788ms : whole
+%34 = read step=notices cached_read persistent miss #ea4801fe68b68573 limit=1001 rows=1001 unordered took=5.867ms : cut
+%35 = read step=notices cached_read plain miss #88a52008b61f89fc limit=1001 rows=1 took=36.073ms : whole
+%36 = read step=answer cached_read persistent miss #bfcaf53e69af61ff nolimit took=14.497ms
+%37 = read step=answer cached_read persistent miss #1dd4e09a966a2651 nolimit took=3.664ms
 
 answer:
      totals instances=205 symbols=146 references=665 edges=320 containment=125
@@ -205,13 +205,13 @@ warnings:
      none
 
 time:
-     request took=512.633ms statements=28 summed=547.915ms
+     request took=480.870ms statements=28 summed=511.209ms
 slowest:
-     slow %15 took=287.968ms for=%2 step=compiled:%14 cached_read plain #b623ec463b71d9cf
-     slow %23 took=48.935ms for=%3 step=rows:%14 cached_read persistent #17adc25f033687c1
-     slow %35 took=34.856ms step=notices cached_read plain #88a52008b61f89fc
-     slow %12 took=29.810ms for=%4 step=count cached_read plain #8626da72a95a2e54
-     slow %31 took=24.531ms step=notices cached_read plain #895e7f1c2db1107c
+     slow %15 took=251.576ms for=%2 step=compiled:%14 cached_read plain #9fa0024d86003889
+     slow %12 took=45.608ms for=%4 step=count cached_read plain #8626da72a95a2e54
+     slow %23 took=38.603ms for=%3 step=rows:%14 cached_read persistent #17adc25f033687c1
+     slow %35 took=36.073ms step=notices cached_read plain #88a52008b61f89fc
+     slow %31 took=30.832ms step=notices cached_read plain #895e7f1c2db1107c
 ```
 
 ## How to read it, top to bottom {#reading}
@@ -272,7 +272,10 @@ expected to keep; `known=` how it knew each of the two, the work first:
 kept in the end. `R1` was measured: 150 rows of a budget of 500000. For `R3`
 the work is a guess (`~150/500000` for each arm) and the rows kept are
 unknown (`?`), so whether it comes back whole is decided when it runs
-(`runtime`). It kept 145.
+(`runtime`). It kept 145. `walked=` is what its walks then visited, in the
+same form as `work=`: 103893 references and 13931 contained rows, each of a
+budget of 500000. The guess of 150 was far off; it only ordered the reads,
+and the budget is what bounded this one.
 
 `reads of %2:` is how the engine finished that tree. The core was read in
 one compiled read, `%14`, issued for its root. What it kept: 57 instances of
@@ -287,10 +290,10 @@ statements:` holds the reads that collected notices and drew the answer's
 edges, and `answer:` the answer's size before the response caps. There were
 no warnings.
 
-`time:` says the request took 513 ms of wall time while its 28 SQL
-statements took 548 ms summed (statements run concurrently, so the sum can
+`time:` says the request took 481 ms of wall time while its 28 SQL
+statements took 511 ms summed (statements run concurrently, so the sum can
 be larger). `slowest:` lists the five that took longest: here the compiled
-read `%15` took 288 ms, so that is the one to look at first.
+read `%15` took 252 ms, so that is the one to look at first.
 
 ## The legend {#legend}
 
@@ -490,6 +493,7 @@ this section from that file whenever it changes.
 | `total=` | how many rows all rows together may read per arm |
 | `unfinished=` | how many never finished |
 | `visits=` | the row types its read visits |
+| `walked=` | on a placed read, how many rows each arm of the executed read walked, in the form of work= (per arm, in order, rows/budget): n exactly, l.. at least l when the walk stopped at its budget (l is the budget plus one), ? where the read walked nothing to a budget on that arm (a statement given by id, a leaf tested per row); printed only when some arm walked |
 | `why=` | why it is so: one of the words written after why= |
 | `why=between` | it lies between two statements that are required because they name a start or are written with some |
 | `why=budgeted` | nothing names where to start: of the core's statements, the one whose own read the estimator finds smallest drives the core (by what is known of the sizes, then one with a test of its own before the same words without it, then the first written); its rows and each walk from them are read to the budget all= (rows=count/budget) |
