@@ -150,6 +150,8 @@ counts:
 %13 = read %4 step=count cached_read plain miss #80244efea0e09da0 nolimit took=3.639ms
 placement:
 core %2 %3 %4 root=%2 why=cheapest rows=150
+     alternative %2 work=150/500000,~150/500000,~150/500000
+     alternative %4 work=4/500000,30001..~30001/30000,8/500000 : cut
 R1 = read %2 driver=own work=150/500000 kept=150 known=measured,measured actual=57 : whole
 R2 = read %4 driver=own work=4/500000 kept=4 known=measured,measured actual=4 : whole
 R3 = read %5 driver=walk from=%2 work=~150/500000,~150/500000 kept=? known=guess,unknown actual=145 : runtime
@@ -159,7 +161,7 @@ R3 = read %5 driver=walk from=%2 work=~150/500000,~150/500000 kept=? known=guess
      test %6 depth=2
      ids %4 fenced
 
-worklist of %2:
+reads of %2:
 compiled:
 core %2 %3 %4 root=%2
 %14 = compiled %2
@@ -250,11 +252,14 @@ started.
 and got exactly 150 (`Set<Instance, whole> 150`); `%9` is the
 SQL statement that probe issued. `%10` and `%11` do the same for `%4`: 4
 instances. Then the `counts:`: two SQL statements that counted how far a
-walk from `%4` would go (here: past its budget, so a read from `%4` would be
-cut). Then the `placement:`, the plan the engine made from those numbers:
-read the core from `%2` (`root=%2`), because of the statements the core can
-be read from, its read works the least (`why=cheapest`); one known to be cut
-comes last. `R1` to `R3` are the planned reads: `%2` and `%4` each by their
+walk from `%4` would go. Then the `placement:`, the plan the engine made
+from those numbers: read the core from `%2` (`root=%2`), because of the
+statements the core can be read from, its read works the least
+(`why=cheapest`). The `alternative` lines under it are the ways that were
+compared, the chosen one included, each with the work of its walks as rows
+over their budget: a read from `%4` would walk at least 30001 references of
+a budget of 30000, so it is known to be cut (`: cut`), and one known to be
+cut comes last. `R1` to `R3` are the planned reads: `%2` and `%4` each by their
 own words, and the condition `%5` by a walk from `%2` with two arms (along
 references and along containment), testing `%3` and `%6` inside that walk and
 binding the ids of `%4` into it.
@@ -269,7 +274,7 @@ the work is a guess (`~150/500000` for each arm) and the rows kept are
 unknown (`?`), so whether it comes back whole is decided when it runs
 (`runtime`). It kept 145.
 
-`worklist of %2:` is how the engine finished that tree. The core was read in
+`reads of %2:` is how the engine finished that tree. The core was read in
 one compiled read, `%14`, issued for its root. What it kept: 57 instances of
 `%2`, 145 of `%3` (walked from `%2` along `%5`) and 4 of `%4`. `%15` is the
 compiled read itself, and `%16` to `%28` read back the rows it kept
@@ -341,6 +346,7 @@ this section from that file whenever it changes.
 
 | Token | Meaning |
 |---|---|
+| `alternative` | one of the ways the choice on the line above was chosen among, each printed, the chosen one too, in the order compared: on a core, a statement it can be read from (root=); on a stage read, a neighbour it can be walked from (from=), or a statement its core can be read from; on a ring, a cut statement it can be read around; with what the estimator said its read works (work=), and the type cut when it is known to be cut; none when fewer than two were compared or nothing was known of any |
 | `arm` | one arm of a walk: the relation it walks (refs or has), its kind, its budget, the row type it visits and, when counted, how many it reaches |
 | `compiled` | the compiled read of a core, issued for its root: one SQL statement that walks outward from the root, keeps the rows every condition admits, and reads each statement back out from what its neighbour kept |
 | `condition` | the link by which a statement is reached from its parent (in=) when both are statements of one core, as a read of its own |
@@ -468,7 +474,7 @@ this section from that file whenever it changes.
 | `step=answer` | the edges and the containment drawn between the answer's rows |
 | `step=compiled` | the compiled read it names (compiled:%n), issued for its root |
 | `step=count` | a count of a walk, made to choose a compiled core's root |
-| `step=given` | the rows its source gives it before its tree is placed: its labels' rows that pass its own words, read by id, without a notification; or its layers' rows that pass its own words, to the probe cap |
+| `step=given` | the rows its source gives it: its labels' rows that pass its own words, read by id, before its tree is placed (a label use in no core of two statements: after its tree's cores); or its layers' rows that pass its own words, to the probe cap |
 | `step=materialise` | making the statement's ephemeral layers |
 | `step=notices` | the warnings and notices said once every statement ran |
 | `step=own` | the statement's own read |
@@ -486,14 +492,14 @@ this section from that file whenever it changes.
 | `visits=` | the row types its read visits |
 | `why=` | why it is so: one of the words written after why= |
 | `why=between` | it lies between two statements that are required because they name a start or are written with some |
-| `why=budgeted` | nothing names where to start: the statement with a test of its own, else the one that reads the source all, drives the core; its rows and each walk from them are read to the budget all= (rows=count/budget) |
+| `why=budgeted` | nothing names where to start: of the core's statements, the one whose own read the estimator finds smallest drives the core (by what is known of the sizes, then one with a test of its own before the same words without it, then the first written); its rows and each walk from them are read to the budget all= (rows=count/budget) |
 | `why=cheapest` | of every statement the core can be read from, the one whose read works the least (rows over the budget they are read under, summed; a range certainly below another first, else measured, else guessed, unknown the largest), a tie to the lower number; rows=: its own count |
 | `why=depth` | one of its reads would nest its tests deeper than the budget a read may nest |
 | `why=first` | nothing is known of the work of any statement the core can be read from: the first written that names a start |
 | `why=some` | written with some: required, whatever it names |
 | `why=start` | it names where to start: a name, a glob, or a source that is not all |
 | `why=tests` | one of its reads would hold more tests than the budget a read may hold |
-| `work=` | on a placed read, what the estimator said it reads before it ran: per arm of a walk (one for an own read), in order, the rows over the budget they are a share of, rows/budget; the rows n measured, l..h or ..h a bound, l.. at least l, ~g a guess, ? unknown |
+| `work=` | on a placed read, what the estimator said it reads before it ran: per arm of a walk (one for an own read), in order; on an alternative, per read its way would make (its own rows first when it reads them, then each arm of each walk from rows in hand, outward), in order; the rows over the budget they are a share of, rows/budget; the rows n measured, l..h or ..h a bound, l.. at least l, ~g a guess, ? unknown |
 
 ### Bare words (`word`) {#vocabulary-word}
 
