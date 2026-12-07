@@ -369,11 +369,6 @@ parameters override the server default. Set the env vars in
 | `--listing-cap` | `ASKL_LISTING_CAP` | 100 | rows per per-node listing (instances, distinct out-edges) |
 | `--probe-cap` | `ASKL_PROBE_CAP` | 1000 | discovery-read safety cap (see [Planning](/docs/design/planning#configuration)) |
 
-One switch is not a cap: `--compile-core on|off` / `ASKL_COMPILE_CORE`
-(default `on`) reads the statements of a nested query together in one
-compiled read. `off` brings back the older executor; it is temporary and
-goes away in the next release.
-
 `0` disables the corresponding cap. Per command, the
 [`limits(symbols=N, listing=M)`](/docs/syntax#result-limits) verb overrides
 these defaults for the statement it is written on; on a `context` line it
