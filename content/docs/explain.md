@@ -478,7 +478,6 @@ this section from that file whenever it changes.
 | `step=given` | the rows its source gives it before its tree is placed: its labels' rows that pass its own words, read by id, without a notification; or its layers' rows that pass its own words, to the probe cap |
 | `step=materialise` | making the statement's ephemeral layers |
 | `step=notices` | the warnings and notices said once every statement ran |
-| `step=notify` | a notification from the statement it names (notify:%n), which changed its selection |
 | `step=own` | the statement's own read |
 | `step=probe` | issued for the probe it names (probe:%n) |
 | `step=rows` | what the compiled read it names (rows:%n) kept of the statement, read back with its families |
