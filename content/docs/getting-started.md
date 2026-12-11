@@ -270,7 +270,7 @@ symbol refers to, contains, declares or holds the other.
 Click a node to go to it. A file or directory opens in the Explorer, and a
 symbol with one location opens there in the Code pane. A node with several
 places, and any node you right-click, opens a popup. It lists the query
-statements that selected the node, its locations grouped by kind
+statements that selected the node, every location of its symbol grouped by kind
 (definition, declaration, and so on), and a line **More instances (*n* of *m*
 shown)** with **Load more** when not all locations came with the answer.
 When the node has more references than one answer carries, a **More
@@ -295,6 +295,14 @@ first:
 - **Braces that relate nothing.** When both names exist but the parent does
   not relate to the child, the answer is empty and says
   `` `"NewTokenBucketRateLimiter"` matched symbols, but none of them relate to `"cli.Run"` ``.
+- **Another instance would match.** A statement stands for instances: in
+  C, a function declared in a header and defined in a `.c` file has two. In
+  `project("linux") file("/linux/include/linux/slab.h") { has func { "kfree" } }`
+  the header holds only the declarations, so the answer is empty and the
+  note adds `` Another instance of the same symbol does: write `has func
+  symbol`. `` With [`symbol`](/docs/syntax/#symbol) the statement stands for
+  the whole symbol, and the query lists the seven functions whose bodies use
+  `kfree`.
 - **A `some` that found nothing.**
   `` `some type` found nothing that relates to `"main"`, so `"main"` is left out ``.
 - **A cut answer.** `project("linux") { "printk" }` asks for everything that

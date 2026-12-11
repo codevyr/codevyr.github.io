@@ -112,6 +112,86 @@ are described under [Relationship Words](#relationship-modifiers).
 
 A statement in braces with no relationship word on it is reached by **any** of the four: `"foo" { "bar" }` keeps `bar` whether `foo` references it, contains it, declares it or holds it. That is why `mod("pkg") { func }` and `file("/main.go") { "handler" }` work without `has`, and why `"foo" { "bar" }` reads as "foo calls bar" when both are functions, which cannot contain one another. A word says how its own statement is reached, and no other: the statements nested below go back to the default unless a [`context` line](#context) holds a word for their block. Type selectors — `func`, `mod`, `file`, … — never change the relationship; they only constrain the symbol type.
 
+#### Instances and the word `symbol` {#symbol}
+
+**A statement stands for instances.** A symbol (a function, a macro, a
+type) can have several instances: a declaration in a header, a definition in
+a source file, one definition per driver of a name they all define. A
+statement selects instances, and the conditions in its braces must hold of
+one of them. `has` reaches the instance its parent holds. A reference names a
+symbol, so it reaches every instance of it.
+
+```askl
+context project("linux")
+file("/linux/include/linux/fs.h") { has func("vfs_read") { "rw_verify_area" } }
+```
+
+This is empty. `fs.h` holds the declaration of `vfs_read`; the definition,
+in `fs/read_write.c`, is the instance that calls `rw_verify_area`. When only
+another instance would match, the answer's note says so and names the
+statement to mark:
+
+```text
+`file("/linux/include/linux/fs.h")` matched symbols, but none of them also relate to `has func("vfs_read")`. Another instance of the same symbol does: write `has func("vfs_read") symbol`.
+```
+
+**`symbol` makes a statement stand for symbols.** It is a word of the
+statement, like `some` or `quiet`, and takes no arguments. The statement then
+stands for the whole symbol, all its instances together, and its braces hold
+of the symbol: one instance can meet one condition and another the next.
+
+```askl
+context project("linux")
+file("/linux/include/linux/fs.h") { has func("vfs_read") symbol { "rw_verify_area" } }
+/* fs.h, vfs_read and rw_verify_area */
+file("/linux/include/linux/slab.h") { has func symbol { "kfree" } }
+/* the 7 functions slab.h declares whose bodies use kfree, among them kvfree and kfree_sensitive */
+```
+
+The second query reads a header as an API. Without `symbol` it is empty, and
+its note offers `has func symbol`. `file("/linux/include/linux/slab.h") {
+has func { } }` without the word lists what the prototypes name, not what
+the functions do.
+
+Two conditions in one pair of braces must hold of one instance, unless the
+statement says `symbol`. The kernel defines `hyperv_cleanup` twice: the x86
+definition calls `hv_set_msr`, and a `__weak` default sits in `drivers/hv`.
+
+```askl
+context project("linux")
+func("hyperv_cleanup") { "hv_set_msr" ; "__weak" }         /* empty: no one definition does both */
+func("hyperv_cleanup") symbol { "hv_set_msr" ; "__weak" }  /* hyperv_cleanup, hv_set_msr, __weak */
+```
+
+The first says `` `"__weak"` matched symbols, but none of them relate to
+`func("hyperv_cleanup")`. Another instance of the same symbol does: write
+`func("hyperv_cleanup") symbol`. ``
+
+A Go function has one instance, so there the word changes nothing:
+`file("workload_controller.go") { has func("NewWorkloadReconciler") { } }`
+in kueue gives the same six symbols with or without it.
+
+**A module, a directory or a Go package is one thing**, with or without the
+word, however many files it spans. `mod("amdgpu") { has
+func("amdgpu_device_init") ; has func("amdgpu_driver_load_kms") }` keeps the
+module, although the two functions are defined in different files. The word
+still matters for what a container holds. A [label use](#use-reuse-a-label)
+stands for the instances its label found; `#a symbol` for their symbols.
+
+> **Caution: a name the index merges.** Every kernel driver defines its own
+> `init_module` and `cleanup_module`, and the index has one symbol for each
+> name, with thousands of instances. `symbol` on such a statement asks for
+> all of them, and the answer may be cut:
+> `file("/linux/drivers/char/ipmi/bt-bmc.c") { has func symbol { } }` says
+> ``at least 27 symbols in `has func symbol { }`: the read that found them
+> stopped at its limit, …``. Without the word the same query is the file's
+> own functions and what they refer to, read whole.
+
+`symbol` is refused on a [`context` line](#context) (``write `symbol` on each
+statement that stands for symbols``), inside a filter expression, and twice
+in one statement. Whatever a statement stands for, a node's popup lists every
+instance of its symbol, paged ([per-node listings](#paged-listings)).
+
 ### 4. Pattern Matching
 
 Name arguments come in two string types:
@@ -249,7 +329,7 @@ Verbs in Askl fall into three categories:
 | `mod("name")` | Select modules matching a name |
 | `file("name")` | Select files matching a name |
 | `dir("name")` | Select directories matching a name |
-| `use("label")` / `#label` | A [source](#sources): the symbols a labeled statement selected |
+| `use("label")` / `#label` | A [source](#sources): the instances a labeled statement selected |
 | `search("text")` | A [source](#sources): full-text search, creating a symbol per byte-range match of `text` in indexed source content |
 | `all` | A [source](#sources): the whole index, top level only; `all where func` enumerates every function (budget-bounded) |
 
@@ -452,6 +532,7 @@ write:
 | `nested` | List exactly one structural level |
 | `forced`, `forced(calls)` | The line from the parent is drawn by the query, not read from the index; it requires nothing (see [forced](#forced)) |
 | `some` | The statement is required whatever it names (see [Required and optional statements](#required-and-optional-statements)) |
+| `symbol` | The statement stands for symbols, all their instances together, instead of instances (see [Instances and the word `symbol`](#symbol)) |
 
 > **Which children filter is stated, not inferred from a marker**: see
 > [Required and optional statements](#required-and-optional-statements). A
@@ -484,9 +565,9 @@ traversal modes (`unnest`, `nested`), `hide( … )`, `unhide( … )`, `any(type)
 and labels are not
 predicates; `search(...)`, `loc(...)`, layer literals, label uses and `all`
 are [sources](#sources), joined with `union` and filtered with `where`;
-`some` and `forced` are
+`some`, `forced` and `symbol` are
 words of their statement, written beside the expression (`some "a" or "b"`,
-`forced "a" or "b"`).
+`forced "a" or "b"`, `"a" or "b" symbol`).
 Inside an expression a verb contributes only its predicate — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
 
@@ -1824,6 +1905,22 @@ handlers.
 #handlers where project("backend") { }   /* the handlers in backend, and what they call */
 #handlers union #workers                 /* the rows of either label */
 ```
+
+A label use is a statement like any other: it stands for the instances its
+label's statement found, each judged alone, and `#a symbol` stands for their
+symbols ([instances and `symbol`](#symbol)).
+
+```askl
+context project("linux")
+@a func("hyperv_cleanup") { "hv_set_msr" } ; #a { "__weak" }         /* the second statement is empty */
+@a func("hyperv_cleanup") { "hv_set_msr" } ; #a symbol { "__weak" }  /* hyperv_cleanup, hv_set_msr, __weak */
+```
+
+The label holds the x86 definition, the one that calls `hv_set_msr`; the
+`__weak` one is another instance. The first query draws what its first
+statement found, and its note says `` `"__weak"` matched symbols, but none of
+them relate to `#a`. Another instance of the same symbol does: write `#a
+symbol`. ``
 
 **Drawn to a label:**
 
