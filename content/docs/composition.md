@@ -279,11 +279,20 @@ dir("/src") {
 
 Some symbols have multiple instances:
 
+- A C **function**, **type** or **macro** has one per declaration and
+  definition: `vfs_read` is declared in `include/linux/fs.h` and defined in
+  `fs/read_write.c`
 - A **module** has one instance per file it spans
 - A **directory** has one instance per contained file
 
-When clicking on such nodes in the UI, a popup lists the instances,
-allowing you to navigate to specific files. The graph itself carries only
+A statement stands for instances, and `has` reaches the instance its parent
+holds: `file("/linux/include/linux/fs.h") { has func("vfs_read") }` is the
+declaration. Written with [`symbol`](/docs/syntax/#symbol), a statement
+stands for the whole symbol, all its instances together. A module or a
+directory is one thing either way, however many files it spans.
+
+When clicking on such nodes in the UI, a popup lists every instance of the
+node's symbol, allowing you to navigate to specific files. The graph itself carries only
 a count of the instances the result holds; the popup pages the instances
 in from the server — in file order, with an exact total, and scoped to the
 node's own containment context when a symbol is drawn once per container —

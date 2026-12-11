@@ -164,6 +164,14 @@ reference. What a macro *generates* — declarations that exist only because it
 expanded — is recorded as ordinary instances, placed where the compiler read
 them.
 
+**A name is one symbol; each declaration and definition is an instance of
+it.** `vfs_read` is one symbol with two instances, the declaration in
+`include/linux/fs.h` and the definition in `fs/read_write.c`. A name that
+many files define is one symbol too: every driver's `init_module` is an
+instance of one `init_module`. A query statement stands for instances, and
+the word [`symbol`](/docs/syntax/#symbol) makes it stand for the whole
+symbol.
+
 ### Where things sit {#placement}
 
 Two sentences place every declaration and every reference:
