@@ -308,12 +308,17 @@ first:
 - **A cut answer.** `project("linux") { "printk" }` asks for everything that
   refers to `printk`, which is more than the engine reads at once. The graph
   is drawn from what was read, and the warning counts what was kept:
-  ``at least 339 in `project("linux")`: the read that found them stopped at
-  its limit, so each is a true match and there may be more. Narrow it with a
-  name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops``.
+  ``at least N symbols in `project("linux")`: the read that found them
+  stopped at its limit, so each is a true match and there may be more.
+  Narrow it with a name or glob, a type filter, `hide(...)`, `project(...)`,
+  or fewer hops``, where N is how many the read kept (a little over 1000).
   Every symbol shown is a true match; more may exist. A statement read by
-  itself, such as `g"*_lock"`, says ``too many results in `g"*_lock"`: this
-  part of the graph is incomplete`` instead.
+  itself, such as `g"*_lock"`, says the same of itself: ``at least N
+  symbols in `g"*_lock"`: …``. When every symbol was found but a symbol has
+  more instances than the read keeps, the warning says so instead:
+  `project("linux") "init_module" or "cleanup_module"` says ``all 2 symbols
+  in `"init_module" or "cleanup_module"` are here, but not every instance of
+  them was read: …``.
 
 The **IR** tab shows how the engine read the last query: each statement,
 whether it is required or optional, and the words that hold for it. Hover over
@@ -334,13 +339,16 @@ what the engine did on the database.
   offers `{ calls "kfree" }` and `"kfree" { calls }`. Two names side by side,
   `"open" "close"`, are refused too; the error offers `"open" or "close"`.
 - **Too many results.** A statement shows at most 100 symbols by default. When it finds
-  more, the Report tab says ``Result truncated to 100 of … symbols``; the
-  other symbols were found but not shown. Narrow the query with a project, a
+  more, the Report tab says so: `project("linux") g"*kmalloc*"` finds 255
+  and says ``100 of 255 symbols are shown — narrow with a type filter
+  (`{ func }`), `hide(...)`, `project(...)`, or fewer hops.``; the other
+  symbols were found but not shown. Narrow the query with a project, a
   type word or `hide(…)`, or raise the limit with
   [`limits(symbols=…)`](/docs/syntax/#limits-verb). A *cut* answer, with the
-  warning "at least N", "none found … there may be some" or "too many
-  results", is different: there the engine did not read
-  everything, and only a narrower query helps.
+  warning "at least N symbols", "none found … there may be some" or "not
+  every instance of them was read", is different: there the engine did not
+  read everything, the count is a lower bound ("100 of at least 1001
+  symbols"), and only a narrower query helps.
 - **Nothing found.** Read the Problems tab first. If it is empty, check the
   project, the type word and the spelling: names match exactly, and a hidden
   package is not found even by its name.

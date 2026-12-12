@@ -58,10 +58,10 @@ Every line has the same shape: **an operation, then the one thing it is
 about, then named attributes, then ` : ` and its type.**
 
 ```text
-%9 = read %2 step=probe:%8 cached_read plain miss #0c4ac917537b8a26 limit=1001 rows=150 took=2.702ms : whole
+%16 = read %2 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=58 rows=57 took=1.662ms : whole
 ```
 
-Here `%9` is the value's name, `read` the operation, `%2` the subject (the
+Here `%16` is the value's name, `read` the operation, `%2` the subject (the
 statement the read was for), everything up to ` : ` the attributes, and
 `whole` the type.
 
@@ -133,21 +133,21 @@ query:
 core %2 %3 %4 lines=%5,%6
 
 == execution ==
-limits: read=1000 probe=1000 edge=100
+limits: read=1000 keeps=10000 probe=1000 edge=100 symbols=100
 budgets: target=30000 extent=500000 all=10000 tests=48 depth=8
 
 preparation:
-%7 = read cached_read plain miss #bfc7f4e051b644ca nolimit took=0.789ms
+%7 = read cached_read plain miss #bfc7f4e051b644ca nolimit took=0.487ms
 
 start of %2:
 probes:
 %8 = probe %2 : Set<Instance, whole> 150
-%9 = read %2 step=probe:%8 cached_read plain miss #0c4ac917537b8a26 limit=1001 rows=150 took=1.366ms : whole
+%9 = read %2 step=probe:%8 cached_read plain miss #a823b47e4bff1393 nolimit took=2.007ms
 %10 = probe %4 : Set<Instance, whole> 4
-%11 = read %4 step=probe:%10 cached_read plain miss #70896ac7342d3832 limit=1001 rows=4 took=0.694ms : whole
+%11 = read %4 step=probe:%10 cached_read plain miss #50b5d64b60df0c1e nolimit took=1.610ms
 counts:
-%12 = read %4 step=count cached_read plain miss #8626da72a95a2e54 nolimit took=45.608ms
-%13 = read %4 step=count cached_read plain miss #80244efea0e09da0 nolimit took=2.866ms
+%12 = read %4 step=count cached_read plain miss #8626da72a95a2e54 nolimit took=38.619ms
+%13 = read %4 step=count cached_read plain miss #80244efea0e09da0 nolimit took=3.563ms
 placement:
 core %2 %3 %4 root=%2 why=cheapest rows=150
      alternative %2 work=150/500000,~150/500000,~150/500000
@@ -168,20 +168,20 @@ core %2 %3 %4 root=%2
      kept %2 how=ids : Set<Instance, whole> 57
      kept %3 how=walk along=%5 from=%2 : Set<Instance, whole> 145
      kept %4 how=ids along=%6 from=%3 : Set<Instance, whole> 4
-%15 = read %2 step=compiled:%14 cached_read plain miss #9fa0024d86003889 nolimit took=251.576ms
-%16 = read %2 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=57 took=1.356ms : whole
-%17 = read %3 step=rows:%14 cached_read persistent miss #de0bbb78f97431e5 limit=1001 rows=145 took=3.098ms : whole
-%18 = read %4 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=1001 rows=4 took=1.518ms : whole
-%19 = read %2 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=475 took=20.256ms : whole
-%20 = read %4 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=181 took=3.113ms : whole
-%21 = read %3 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=475 took=11.853ms : whole
-%22 = read %4 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=0 took=0.647ms : whole
-%23 = read %3 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=181 took=38.603ms : whole
-%24 = read %2 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=1.147ms
-%25 = read %2 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=123 took=4.179ms : whole
-%26 = read %3 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=0.467ms
-%27 = read %3 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=123 took=2.225ms : whole
-%28 = read %3 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=0 took=5.616ms : whole
+%15 = read %2 step=compiled:%14 cached_read plain miss #18b9780c3d4fa47b nolimit took=279.284ms
+%16 = read %2 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=58 rows=57 took=1.662ms : whole
+%17 = read %3 step=rows:%14 cached_read persistent miss #de0bbb78f97431e5 limit=146 rows=145 took=2.488ms : whole
+%18 = read %4 step=rows:%14 cached_read persistent miss #0144aabe1e390ccb limit=5 rows=4 took=1.224ms : whole
+%19 = read %4 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=181 took=2.695ms : whole
+%20 = read %2 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=475 took=27.082ms : whole
+%21 = read %3 step=rows:%14 cached_read persistent miss #6dd7c0d42956573b limit=1001 rows=475 took=11.167ms : whole
+%22 = read %4 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=0 took=0.984ms : whole
+%23 = read %3 step=rows:%14 cached_read persistent miss #17adc25f033687c1 limit=1001 rows=181 took=49.941ms : whole
+%24 = read %2 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=1.403ms
+%25 = read %2 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=123 took=5.104ms : whole
+%26 = read %3 step=rows:%14 cached_read plain miss #455f43fc0dc60017 nolimit took=1.243ms
+%27 = read %3 step=rows:%14 cached_read persistent miss #6e27c34ff7f4f9ac limit=1001 rows=123 took=2.215ms : whole
+%28 = read %3 step=rows:%14 cached_read persistent miss #7094a47168d73c64 limit=1001 rows=0 took=3.829ms : whole
 
 results:
 value %2 symbols=1 : Set<Instance, whole> 57
@@ -189,29 +189,29 @@ value %3 symbols=145 : Set<Instance, whole> 145
 value %4 symbols=1 : Set<Instance, whole> 4
 
 after the statements:
-%29 = read step=notices cached_read plain miss #07d3fd81ee72ae52 nolimit took=0.201ms
-%30 = read step=notices cached_read persistent miss #f943556e336374ce limit=1001 rows=57 took=0.823ms : whole
-%31 = read step=notices cached_read plain miss #895e7f1c2db1107c limit=1001 rows=55 took=30.832ms : whole
-%32 = read step=notices cached_read persistent miss #5c127780c4bbecdd limit=1001 rows=55 took=1.487ms : whole
-%33 = read step=notices cached_read plain miss #d9ba5fd9f276efee limit=1001 rows=581 took=20.788ms : whole
-%34 = read step=notices cached_read persistent miss #ea4801fe68b68573 limit=1001 rows=1001 unordered took=5.867ms : cut
-%35 = read step=notices cached_read plain miss #88a52008b61f89fc limit=1001 rows=1 took=36.073ms : whole
-%36 = read step=answer cached_read persistent miss #bfcaf53e69af61ff nolimit took=14.497ms
-%37 = read step=answer cached_read persistent miss #1dd4e09a966a2651 nolimit took=3.664ms
+%29 = read step=notices cached_read plain miss #07d3fd81ee72ae52 nolimit took=0.138ms
+%30 = read step=notices cached_read persistent miss #f943556e336374ce limit=1001 rows=57 took=0.997ms : whole
+%31 = read step=notices cached_read plain miss #d3e9b8cecab7d88c nolimit took=29.209ms
+%32 = read step=notices cached_read persistent miss #5c127780c4bbecdd limit=1001 rows=55 took=1.111ms : whole
+%33 = read step=notices cached_read plain miss #908dbeaf133d8b90 nolimit took=15.358ms
+%34 = read step=notices cached_read persistent miss #00291d615321b25a nolimit took=26.237ms
+%35 = read step=notices cached_read plain miss #b9e525a6fbcf7478 nolimit took=41.003ms
+%36 = read step=answer cached_read persistent miss #0e0632e67cad4ea2 nolimit took=34.247ms
+%37 = read step=answer cached_read persistent miss #3ff7ece912e8cf58 nolimit took=2.812ms
 
 answer:
-     totals instances=205 symbols=146 references=665 edges=320 containment=125
+     totals instances=205 symbols=146 shown=101 references=455 edges=209 containment=104
 warnings:
      none
 
 time:
-     request took=480.870ms statements=28 summed=511.209ms
+     request took=548.263ms statements=28 summed=587.719ms
 slowest:
-     slow %15 took=251.576ms for=%2 step=compiled:%14 cached_read plain #9fa0024d86003889
-     slow %12 took=45.608ms for=%4 step=count cached_read plain #8626da72a95a2e54
-     slow %23 took=38.603ms for=%3 step=rows:%14 cached_read persistent #17adc25f033687c1
-     slow %35 took=36.073ms step=notices cached_read plain #88a52008b61f89fc
-     slow %31 took=30.832ms step=notices cached_read plain #895e7f1c2db1107c
+     slow %15 took=279.284ms for=%2 step=compiled:%14 cached_read plain #18b9780c3d4fa47b
+     slow %23 took=49.941ms for=%3 step=rows:%14 cached_read persistent #17adc25f033687c1
+     slow %35 took=41.003ms step=notices cached_read plain #b9e525a6fbcf7478
+     slow %12 took=38.619ms for=%4 step=count cached_read plain #8626da72a95a2e54
+     slow %36 took=34.247ms step=answer cached_read persistent #0e0632e67cad4ea2
 ```
 
 ## How to read it, top to bottom {#reading}
@@ -234,8 +234,11 @@ order they are written, each with its record:
 `%6` how `%4` is reached from `%3`. The last line says that the three
 statements form one core joined by those two conditions.
 
-**The execution block.** `limits:` gives the request's caps (a read returns
-at most 1000 rows; each symbol lists at most 100 edges) and `budgets:` how
+**The execution block.** `limits:` gives the request's caps: a read that
+keeps a statement's rows keeps the rows of at most 1000 symbols (`read=`),
+within 10000 rows (`keeps=`); a probe resolves a statement of at most 1000
+symbols (`probe=`); each symbol lists at most 100 edges (`edge=`); and the
+answer shows at most 100 symbols of each statement (`symbols=`). `budgets:` gives how
 far a walk may go before the engine gives up on it, and how many tests one
 read may hold (`tests=`) and how deep they may nest (`depth=`). A core whose
 one read would go past those two is not refused: it is read in stages, each
@@ -287,13 +290,14 @@ by the result cache (`miss`).
 `results:` gives each statement's final value: `%3` ended with 145
 instances of 145 functions, all of them whole (no cap cut them). `after the
 statements:` holds the reads that collected notices and drew the answer's
-edges, and `answer:` the answer's size before the response caps. There were
-no warnings.
+edges, and `answer:` the answer's size: 205 instances of 146 symbols before
+the symbol cap, of which it shows 101 (`shown=`), and the references, edges
+and containment read among those. There were no warnings.
 
-`time:` says the request took 481 ms of wall time while its 28 SQL
-statements took 511 ms summed (statements run concurrently, so the sum can
+`time:` says the request took 548 ms of wall time while its 28 SQL
+statements took 588 ms summed (statements run concurrently, so the sum can
 be larger). `slowest:` lists the five that took longest: here the compiled
-read `%15` took 252 ms, so that is the one to look at first.
+read `%15` took 279 ms, so that is the one to look at first.
 
 ## The legend {#legend}
 
@@ -355,20 +359,20 @@ this section from that file whenever it changes.
 | `condition` | the link by which a statement is reached from its parent (in=) when both are statements of one core, as a read of its own |
 | `context` | a `context` line: numbered among the statements, no instruction of the IR; what it holds shows in the records of the statements it holds for |
 | `core` | a core: the required statements of one top-level statement, read together, joined by their conditions (lines=) |
-| `edgecapped` | how many symbols have more out-edges than the edge cap |
+| `edgecapped` | how many shown symbols have more out-edges to shown symbols than the edge cap |
 | `emptied` | the condition that emptied a compiled core which kept nothing, with the statement the fact is said on and the statement it names |
 | `ids` | a statement read whole whose ids are bound into the read above without driving it |
 | `kept` | what the compiled read kept of a statement, and how the statement was read |
 | `operand` | a source of a statement: a label's value, a materialised layer, or every row |
 | `populate` | one SQL statement of a layer's populate transaction |
-| `probe` | a probe of a statement: a read capped at the probe cap that finds how many instances the statement selects |
+| `probe` | a probe of a statement: a read kept to the probe cap as a statement's read is to the read cap (its symbols, then their rows) that finds the instances the statement selects: whole when it has at most the probe cap in symbols and their rows fit 10 × the probe cap |
 | `read` | a read: named Rk, a read the placement planned; named Sk, a stage read the placement planned for a core read in stages; named %n, one SQL statement the engine issued |
 | `request` | the request's wall time, and what its statements took summed (they may overlap) |
 | `slow` | one of the SQL statements that took longest |
 | `statement` | a statement of the query, numbered in pre-order: its own words, the line they start on, its row type |
 | `stop` | a statement the placement cannot read, and why |
 | `test` | an instruction fused into the read above as a test, nested depth= levels down |
-| `totals` | the size of the engine's answer, before the request's symbol cap and listing cap are applied |
+| `totals` | the size of the engine's answer: its instances and symbols before the request's symbol cap, how many symbols it shows, and the references, edges and containment read among those; before the listing cap |
 | `unplaced` | the instructions the placement left unplaced because their core stopped |
 | `value` | a statement's value: the instances it selected in the end |
 
@@ -389,7 +393,7 @@ this section from that file whenever it changes.
 
 | Token | Meaning |
 |---|---|
-| `optional` | shown with what its parent kept; it removes nothing from it |
+| `optional` | shown with what the statement next to it toward its core kept: its parent, or, when it stands above its core, its child; it removes nothing from it |
 | `required` | it must have rows for its parent to keep a row: it names a start, is written with some, or lies between two that do |
 
 ### Context entries (`entry`) {#vocabulary-entry}
@@ -427,7 +431,7 @@ this section from that file whenever it changes.
 | `driver=walk` | a walk from a statement read whole, one arm per relation |
 | `edge=` | on a condition, the relationship words its test admits; under limits:, the edge cap per symbol (0: none) |
 | `edges=` | how many edges the references are drawn as |
-| `extent=` | the budget of an extent walk, in rows |
+| `extent=` | the budget of an extent walk and of each drive from a walk into the tables, in rows |
 | `for=` | the statement it was issued for |
 | `from=` | the value it is read from |
 | `how=` | how it was read |
@@ -440,6 +444,7 @@ this section from that file whenever it changes.
 | `how=walk` | walked along the condition along=, read back out from what was kept of from= |
 | `in=` | the statement it is reached from |
 | `instances=` | how many instances the answer holds |
+| `keeps=` | under limits:, the most rows a statement's read keeps (10 × the read cap; a probe's, 10 × the probe cap); a read past it with every symbol found has not read every instance of them, a lower bound of rows |
 | `kept=` | on a placed read, what the estimator said it keeps of the statement it reads (a walk: the statement it reaches) before it ran: n measured, l..h or ..h a bound, l.. at least l, ~g a guess, ? unknown |
 | `kind=` | the kind of the walk |
 | `kind=extent` | a walk of an extent: its budget is in the rows it visits |
@@ -455,12 +460,13 @@ this section from that file whenever it changes.
 | `lines=` | the conditions that join the statements of the core |
 | `neighbour=` | the statement the fact names |
 | `per=` | how many rows one row may read per arm |
-| `probe=` | the probe cap: a probe resolves at most this many instances |
-| `read=` | the read cap: the most rows a read returns; a read that reaches it is cut |
+| `probe=` | the probe cap, in symbols: a probe resolves a statement of at most this many symbols whose rows fit 10 × this |
+| `read=` | the read cap, in symbols: every read that keeps a statement's rows (its own read, a compiled core's, a derive's) keeps the rows of at most this many symbols, every row of each, within keeps= rows; past the cap in symbols it is cut, past keeps= with every symbol found not every instance of them is read (a derive, which counts its symbols over rows read to keeps=, is cut) |
 | `receiver=` | the statement the fact is said on |
 | `references=` | how many references |
 | `root=` | the statement the core is read from |
 | `rows=` | how many rows: on a placed core, its root's; on a read, how many it returned (?: it never returned) |
+| `shown=` | how many of the answer's symbols it shows under the symbol cap |
 | `source=` | where its rows come from |
 | `source=all` | every row |
 | `source=label` | the value of the statement that defines the label |
@@ -486,7 +492,7 @@ this section from that file whenever it changes.
 | `step=rows` | what the compiled read it names (rows:%n) kept of the statement, read back with its families |
 | `step=stage` | the stage read it names (stage:Sk): the statement read by itself, a stage of a core too big for one read |
 | `summed=` | what they took summed |
-| `symbols=` | how many symbols |
+| `symbols=` | how many symbols; under limits:, the symbol cap per statement: the answer shows at most this many symbols of each statement and reads its edges among them (0: none) |
 | `target=` | the budget of a walk from a target, in references |
 | `tests=` | how many tests: under budgets:, the most one read may hold; on a stop, how many a read would hold |
 | `text=` | the source as written |

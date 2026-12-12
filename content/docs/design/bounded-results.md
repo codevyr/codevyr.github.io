@@ -35,12 +35,15 @@ of the true answer. Three rules follow:
    from an arbitrary subset would silently drop correct answers; the
    engine retries the read once a neighbour's constraint makes it more
    selective, and composes only then.
-3. A capped statement is *said*: the result carries
-   `too many results: this part of the graph is incomplete`, with advice
-   and without totals — counting the true size would cost the very scan
-   the cap exists to avoid. A nested query read in one compiled read whose
-   walk stops at its budget says `at least N in …` instead: N rows kept,
-   each a true match, more possible.
+3. A capped statement is *said*, in one sentence for every read that
+   stopped at its limit: ``at least N symbols in `X`: the read that found
+   them stopped at its limit, so each is a true match and there may be
+   more. Narrow it with …``, with N what the read kept and no total —
+   counting the true size would cost the very scan the cap exists to
+   avoid. A read that kept nothing says ``none found in `X` within the
+   read's limit; there may be some``; one that found every symbol but not
+   every instance of them says ``all N symbols in `X` are here, but not
+   every instance of them was read: …``.
 
 **Assembly capping is a pagination invitation.** Once the symbol set is
 settled, the response bounds what each node carries: its instance list and
@@ -96,8 +99,9 @@ number after measuring that a uniform cap is safe (a hub at listing=100 is
   931 instances exceeded the 1 MB ceiling on their own. Real code
   instances sort before sentinel/containment ones, so a truncated list can
   never misclassify a code symbol as a directory node or drop the
-  definition a renderer looks for. `total_instances` is exact for
-  truncated nodes (an index count, bounded by the symbol's own size).
+  definition a renderer looks for. `total_instances` is how many
+  instances of the symbol the answer holds, before the list is capped; the
+  symbol's own total stays with the instances endpoint.
 - **distinct out-edges per node.** Fetched discovery-side as a windowed
   SQL LIMIT (`row_number() OVER (PARTITION BY from_instance)` with a `+1`
   sentinel), sized to the largest `listing` any command requests; render

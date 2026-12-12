@@ -183,8 +183,9 @@ stands for the instances its label found; `#a symbol` for their symbols.
 > name, with thousands of instances. `symbol` on such a statement asks for
 > all of them, and the answer may be cut:
 > `file("/linux/drivers/char/ipmi/bt-bmc.c") { has func symbol { } }` says
-> ``at least 27 symbols in `has func symbol { }`: the read that found them
-> stopped at its limit, …``. Without the word the same query is the file's
+> ``all 27 symbols in `has func symbol { }` are here, but not every instance
+> of them was read: …``, and the statement in its braces says ``at least N
+> symbols in `{ }`: …``. Without the word the same query is the file's
 > own functions and what they refer to, read whole.
 
 `symbol` is refused on a [`context` line](#context) (``write `symbol` on each
@@ -1221,8 +1222,8 @@ unnest { "__do_sys_read" }           /* upward: on the statement that lists */
 The warning counts symbols, names up to three, and reports only what the
 statement would otherwise have listed: `file("/a.c") { has func }` mentions the
 folded functions of the file and not its folded types. An optional statement that a limit
-cut says it is [incomplete](#incompleteness) instead, and is not asked what
-else it left out.
+cut says "at least N symbols" instead ([lower bounds](#incompleteness)), and
+is not asked what else it left out.
 
 **Naming a symbol ignores folding.** A statement that names what it wants —
 exactly or by glob — is not an enumeration, so `"f" { "__compiletime_assert_123" }`
@@ -1379,8 +1380,9 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 `all` takes no arguments. It is the [source](#sources) that holds the whole
 index, and `where` filters it. A statement that starts from `all` names a
 start, so it is [required](#required-and-optional-statements). Alone, it
-enumerates everything the filter after `where` allows, bounded by the result
-budget with a truncation warning. With statements in its braces it is read
+enumerates what the filter after `where` allows, up to the read's limit:
+`all where func` says ``at least 1001 symbols in `all`: the read that found
+them stopped at its limit, …`` and shows 100 of them. With statements in its braces it is read
 as any statement is. When what the filter allows fits the result budget
 (`all where func("main") { some func }`), those rows are the start, exactly
 as if `all where` were not written. When it does not fit and a statement in
@@ -1393,6 +1395,14 @@ statement that writes a test of its own (here the functions; `all` itself
 only when nothing does, as in `all { some }`) and reads at most 10,000 rows
 of it and of each step from it: only rows that relate are shown, and a read
 that stops at that budget says "at least N" of every statement.
+
+A test that a [`context` line](#context) holds for a statement counts as a
+test of its own: `all { context func; some }` starts from `some`, the
+functions. A `context` line above `all` holds for `all` too, so it makes
+neither statement narrower than the other: `context func; all { some }` and
+`context project("linux"); all { some }` start from `all`, as `all { some }`
+does, and `context project("linux"); all { some func }` starts from
+`some func`, as `all { some func }` does.
 
 ```askl
 all                                       /* Everything visible, budget-bounded */
@@ -1762,7 +1772,7 @@ search(query, case="smart", whole_word=false, limit=500)
 - `query` — positional, always given; the string to search for. **≥ 3 characters.**
 - `case` — a string, since it is tri-state: `"smart"` (default), `"sensitive"`, or `"insensitive"`.
 - `whole_word` — boolean: `false` (default, substring match) or `true` (word-boundary match).
-- `limit` — integer ≥ 1, default `500`, applied **per project**: each visible project contributes at most `limit` matches, and the result carries a truncation warning when any project hit it, so you know to narrow.
+- `limit` — integer ≥ 1, default `500`, applied **per project**: each visible project contributes at most `limit` matches, and when any project hit it the result says so, so you know to narrow: `search("kfree", limit=5)` says `` at least 5 matches in `search("kfree", limit=5)`: the read that found them stopped at its limit, so each is a true match and there may be more. Narrow it with more specific text, `whole_word=true`, or `where project("name")` ``.
 
 > ⚠️ **No regex support.** The query is matched as a *literal string* in every mode. `search("foo.*bar")` looks for the exact seven-character sequence `foo.*bar`, not a regex. `search("[a-z]+")` looks for the seven-character sequence `[a-z]+`. This is the most common surprise for users coming from `grep` / `ripgrep`; document your queries accordingly.
 
@@ -2205,41 +2215,49 @@ Because it rides in the query text, a shared `#q=` link carries its own
 limits. A statement's own `limits()` wins over a `context` line's, and a
 nearer line over a farther one, per field.
 
-### Discovery caps and the incompleteness warning {#incompleteness}
+### Discovery caps and lower bounds {#incompleteness}
 
-Separately from the result budget, every SQL read the engine performs is
-capped for safety. When the *discovery* read of a statement read by
-itself hits that cap — the engine could not even enumerate everything that
-matches — the result carries the warning:
+Separately from the result budget, every read that keeps a statement's rows
+is capped for safety: it keeps the rows of at most 1000 symbols (the *read
+cap*), and at most 10,000 rows. A read that stops at its limit says so, in
+one sentence for every statement it cut. A statement read by itself whose
+read found more than the read cap of symbols says:
 
 ```text
-too many results in `g"*_lock"`: this part of the graph is incomplete.
-Narrow it with a name or glob, a type filter, `hide(...)`,
-`project(...)`, or fewer hops
+at least 1001 symbols in `g"*_lock"`: the read that found them stopped at
+its limit, so each is a true match and there may be more. Narrow it with a
+name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
 ```
 
 The warning quotes the statement it is about; a query can earn several.
 The response is then marked `incomplete`, and every count in it is a lower
-bound: the report prints "101 of at least 916 symbols", never "of 916".
+bound: the report prints "100 of at least 1001 symbols", never "of 1001".
 
 When the statements of one nested query are read together and that read
-stops at its limit, the warning counts what it kept instead:
-
-```text
-at least 1001 in `some func`: the read that found them stopped at its
-limit, so each is a true match and there may be more. Narrow it with a
-name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
-```
-
-An optional statement whose own read stops at its limit, or whose
-neighbour's did, says the same: `{ "printk" }` says ``at least 339 in
-`{ "printk" }`: …``, and one that kept nothing says ``none found in
-`<statement>` within the read's limit; there may be some``.
+stops at its limit, each statement it cut says the same of what it kept:
+`all where func("main") { some func }` says ``at least 1001 symbols in
+`some func`: …``. An optional statement whose own read stops at its limit,
+or whose neighbour's did, says it too:
+`file("/linux/drivers/char/ipmi/bt-bmc.c") { has func symbol { } }` says
+``at least N symbols in `{ }`: …``, and one that kept nothing says ``none
+found in `<statement>` within the read's limit; there may be some``.
 
 Every row shown for that statement is a true match of the whole query;
 rows may be missing. The response is marked `incomplete` as above.
 
-This is stronger than budget truncation: the symbol set itself may be
+A read can also find every symbol and still stop at its limit of rows,
+when the symbols have more instances than it keeps. It says that instead:
+`project("linux") "init_module" or "cleanup_module"` (each name has
+thousands of instances, one per driver) says
+
+```text
+all 2 symbols in `"init_module" or "cleanup_module"` are here, but not
+every instance of them was read: the read stopped at its limit of rows, so
+a line from an instance it left out may be missing. Narrow it with a name
+or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
+```
+
+This is stronger than the result budget: the symbol set itself may be
 missing entries, and a capped statement's partial answer is never used
 to narrow its neighbours. The fix is what the warning says — a narrower
 query — not pagination.
@@ -2249,7 +2267,8 @@ What an optional statement leaves out for what it is does not count: on the kern
 `macro("EXPORT_SYMBOL_GPL") { }` lists one symbol and says nothing,
 although the macro also refers to 20,817 [folded](#traversal-modes)
 ones. Ask for those with `unnest` and the same query is cut at the cap,
-and says so.
+and says so: ``none found in `unnest` within the read's limit; there may
+be some``.
 
 ### Per-node listings are paged, not warned {#paged-listings}
 

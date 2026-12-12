@@ -267,8 +267,9 @@ implementing `objects_expr()` — a hypothetical `filetype("...")` or `path("...
 A search over a common term can match more rows than anyone wants back, so the
 verb takes a `limit=N` parameter (default `500`), applied **per visible
 project**: the populate runs once per root layer with its own fence, so the
-union is bounded by `N` times the projects in view, and the warning names
-the cut as happening "in at least one project". The fence is a SQL
+union is bounded by `N` times the projects in view, and the warning counts
+the limit as what was kept: ``at least N matches in `search(…)`: the read
+that found them stopped at its limit, …``. The fence is a SQL
 `LIMIT N+1`: if the query returns `N+1` rows, we drop the last and set
 `truncated = true`. The extra row is what distinguishes "hit the limit exactly"
 from "we truncated".

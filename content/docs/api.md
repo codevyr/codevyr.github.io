@@ -78,7 +78,8 @@ at the risk of hitting the 1 MB response ceiling on hub-heavy queries.
       ],
       "query_statements": [ ... ],     // which statements selected it
       "instances_truncated": true,     // instance list was capped
-      "total_instances": 800           // exact count before capping
+      "total_instances": 800           // its instances in this answer,
+                                       // before the list was capped
     }, ...
   ],
   "edges": [                           // one entry per (from, to) pair
@@ -91,8 +92,8 @@ at the risk of hitting the 1 MB response ceiling on hub-heavy queries.
   ],
   "has_edges": [ ... ],                // containment, one container per child
   "objects": [ ... ],                  // only files the payload references
-  "warnings": [ ... ],                 // e.g. "this part of the graph is
-                                       // incomplete" (see below)
+  "warnings": [ ... ],                 // e.g. "at least N symbols in `X`:
+                                       // …" (see below)
   "truncated": true,                   // some command hit its `limit`
   "total_symbols": 906,                // distinct symbols before capping
   "incomplete": true,                  // a read was cut: 906 is a lower bound
@@ -129,11 +130,18 @@ Field notes:
   markdown report prints after the path. It is absent where the file's
   content is not stored. Only this full answer carries it; the paged
   listings give offsets.
-- `instances_truncated` / `total_instances` — per node. The kept
+- `instances_truncated` / `total_instances` — per node.
+  `total_instances` is how many instances of the symbol this answer holds,
+  before the list is capped, not the symbol's total in the index;
+  `instances_truncated` says the list was capped. In
+  `dir("drivers/hwmon") { func("init_module") }` the node `init_module`
+  lists 100 instances and says `total_instances: 226`, the instances of
+  `init_module` in that directory; the symbol has 9,714 in the whole
+  kernel, the `total` the [instances endpoint](#instances) gives. The kept
   instances are ordered so real code instances (definitions,
   declarations) come before directory-like ones (sentinel, containment);
   a truncated list never misrepresents what kind of symbol a node is.
-  The [instances endpoint](#instances) pages the rest.
+  The instances endpoint pages the rest.
 - `warnings` — each has a `message` and the `location` of the statement
   it is about. A selector that matched nothing may carry `suggestions`:
   query text that would match, to type in its place — the same name under
@@ -141,18 +149,16 @@ Field notes:
   the nearest existing names for a typo. `name_exists` says the name is
   real and a filter or scope excluded it.
 
-  Two kinds say an answer was cut. A statement read by itself whose
-  *discovery* read hit the safety cap carries ``too many results in
-  `<statement>`: this part of the graph is incomplete``. A statement of a
-  nested query read together with others, or an optional statement whose
-  own read or whose neighbour was cut, carries ``at least N in
-  `<statement>`: …`` (each row shown is a true match; more may exist), or
-  ``none found in `<statement>` within the read's limit; there may be
-  some`` when it kept no row: the symbol set itself may be missing entries,
-  and the fix is a narrower query, not pagination. A statement whose leaf read
-  stopped at the result budget instead (eight times its symbol limit)
-  carries `results were bounded to N rows by the server result budget and
-  may be incomplete — narrow the query or raise the request limit`. See
+  A statement whose read stopped at its limit says so in one of two ways.
+  When symbols may be missing it carries ``at least N symbols in
+  `<statement>`: the read that found them stopped at its limit, so each is
+  a true match and there may be more. Narrow it with …``, or ``none found
+  in `<statement>` within the read's limit; there may be some`` when it
+  kept no row; a `search` says ``at least N matches in `search(…)`: …``.
+  When every symbol was found but not every instance of them was read, it
+  carries ``all N symbols in `<statement>` are here, but not every
+  instance of them was read: …``. Either way the fix is a narrower query,
+  not pagination. See
   [Result limits and truncation](/docs/syntax#result-limits).
 
 ### The skeleton, `detail=skeleton` {#skeleton}
