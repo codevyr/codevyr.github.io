@@ -58,57 +58,91 @@ at the risk of hitting the 1 MB response ceiling on hub-heavy queries.
 
 ### Response envelope, `detail=full` {#response}
 
+The answer of `POST /query?listing=2` to
+`project("linux") "vfs_read" { "rw_verify_area" }` on the kernel, with the
+second node and the self-edge cut short:
+
 ```text
 {
   "nodes": [
     {
-      "id": "12890223412",            // symbol id, string-encoded
-      "label": "amdgpu",
-      "symbol_type": "Module",         // what the symbol is
+      "id": "416611880051",            // symbol id, string-encoded
+      "label": "rw_verify_area",
+      "symbol_type": "Function",       // what the symbol is
       "folded": false,                 // true: not listed by default
       "symbol_instances": [            // up to `listing` entries
         {
-          "id": "118670719",
-          "object_id": "1376505",      // the file: see `objects`
+          "id": "129176019",
+          "symbol": "416611880051",
+          "object_id": "1565816",      // the file: see `objects`
+          "project_id": "97",
+          "symbol_type": "Function",
+          "instance_type": "declaration",
+          "start_offset": 101723,      // bytes
+          "end_offset": 101785,
+          "line": 3086                 // of `start_offset`, counted from 1
+        },
+        {
+          "id": "137572714",
+          "symbol": "416611880051",
+          "object_id": "1603393",
+          "project_id": "97",
+          "symbol_type": "Function",
           "instance_type": "definition",
-          "start_offset": 1614,        // bytes
-          "end_offset": 1702,
-          "line": 69                   // of `start_offset`, counted from 1
-        }, ...
+          "start_offset": 11802,
+          "end_offset": 12453,
+          "line": 453
+        }
       ],
-      "query_statements": [ ... ],     // which statements selected it
-      "instances_truncated": true,     // instance list was capped
-      "total_instances": 800           // its instances in this answer,
+      "query_statements": [            // which statements selected it
+        { "start": 30, "end": 47, "text": "\"rw_verify_area\" " }
+      ],
+      "instances_truncated": true,     // the list was capped at 2
+      "total_instances": 3             // its instances in this answer,
                                        // before the list was capped
-    }, ...
+    },
+    {
+      "id": "416611879755",
+      "label": "vfs_read",
+      ...                              // one instance: the definition
+      "instances_truncated": false,
+      "total_instances": 1
+    }
   ],
   "edges": [                           // one entry per (from, to) pair
     {
-      "from": "12890223412",
-      "to": "12885652740",
-      "occurrence_count": 4,           // call sites of this pair in the result
-      "from_objects": ["206420"]       // files the call sites live in
-    }, ...
+      "from": "416611879755",
+      "to": "416611880051",
+      "occurrence_count": 1,           // call sites of this pair in the result
+      "from_objects": ["1603393"],     // files the call sites live in
+      "kinds": ["calls"]               // what the references state they do
+    },
+    ...
   ],
-  "has_edges": [ ... ],                // containment, one container per child
-  "objects": [ ... ],                  // only files the payload references
-  "warnings": [ ... ],                 // e.g. "at least N symbols in `X`:
+  "has_edges": [],                     // containment, one container per child
+  "objects": [                         // only files the payload references
+    { "object_id": "1603393", "path": "/linux/fs/read_write.c", "project_id": "97" },
+    { "object_id": "1565816", "path": "/linux/include/linux/fs.h", "project_id": "97" }
+  ],
+  "warnings": [],                      // e.g. "at least N symbols in `X`:
                                        // …" (see below)
-  "truncated": true,                   // some command hit its `limit`
-  "total_symbols": 906,                // distinct symbols before capping
-  "incomplete": true,                  // a read was cut: 906 is a lower bound
-                                       // (the field is absent when false)
-  "edges_truncated": ["12890223412"]   // node ids whose out-edge listing was
+  "truncated": false,                  // some command hit its `limit`
+  "total_symbols": 2,                  // distinct symbols before capping
+  "edges_truncated": []                // node ids whose out-edge listing was
                                        // capped — fetch the rest per node
 }
 ```
+
+A response whose reads were cut also carries `"incomplete": true`; the
+field is absent when false.
 
 Field notes:
 
 - `truncated` / `total_symbols` — the symbol `limit` applies per
   command; `truncated` is true when **any** command overflowed its
-  budget. Within a command, the kept symbols are chosen
-  deterministically by `(path, offset, id)`.
+  budget. Within a command, the symbols shown are the first by
+  `(path, offset, id)` among those it kept; when its read was cut, which
+  symbols it kept can differ between runs.
 - `incomplete` — a limit cut the answer while it was being computed, and
   a warning says in which statement. The two flags are different facts.
   `truncated` alone: every symbol was found, the response shows the first

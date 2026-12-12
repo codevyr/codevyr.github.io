@@ -33,8 +33,8 @@ rules are checked before anything runs: every binding component must
 contain an anchor, so that a query cannot ask for "everything" by
 accident, and a `@label` may only reference an earlier statement.
 
-Each statement then runs three phases before the next one starts
-([Evaluating the Fixpoint](/docs/design/evaluation)):
+Each statement then runs before the next one starts
+([Executing a Query](/docs/design/evaluation)):
 
 1. **Materialise.** Commands that produce content — `search`, `loc`,
    `layer { … }` — write their rows into new layers, which become
@@ -42,22 +42,26 @@ Each statement then runs three phases before the next one starts
    *materialisation*, and each is stored and named separately
    ([Partitioning a Materialisation](/docs/design/shards) has the split,
    [Layer Keys and Hashing](/docs/design/layer-keys) the names).
-2. **Probe.** Before reading anything in full, the engine measures.
-   Capped id probes find which substatements are small enough to
-   enumerate exactly, and refinement waves let one selective leaf drive
-   the rest of the query
+2. **Probe.** Before reading anything else, the engine measures: every
+   substatement whose own words name a start is read on those words, to a
+   cap, and comes back whole (its exact rows) or cut (more than the cap)
    ([Planning from Measured Cardinality](/docs/design/planning)) — this is
    what keeps a query like `mod("amdgpu") { func { "drm_dev_enter" } }`
-   from resolving millions of rows it will immediately discard.
-3. **Read.** Each command reads its rows under the layers now visible,
-   conjoining its filter predicate.
+   from enumerating every function.
+3. **Place.** From what the probes found, a pure function decides which
+   substatement each core is read from, which are bound by their ids and
+   which are fused into a read as tests.
+4. **Read.** The required substatements of the statement, its *core*, are
+   read together, by one compiled SQL statement or in stages; then each
+   optional substatement is derived from its neighbour's final rows.
 
-**Composition** finishes the job. A monotone worklist propagates
-constraints between neighbouring substatements — a parent narrows its
-children, and *each* child narrows it back, so `func { "a" ; "b" }` keeps
-the callers of both — until nothing changes; the instances still
-standing, and the edges among them, are emitted as the result graph
-([Evaluating the Fixpoint](/docs/design/evaluation)).
+The core's read is the whole composition: a parent keeps a row only if it
+relates to each required child, and *each* child only if it relates to a
+kept parent, so `func { "a" ; "b" }` keeps what refers to both. The
+instances still standing, and the edges among the symbols the answer
+shows, are emitted as the result graph. Every read is bounded, and a read
+that reaches its limit keeps true rows and says "at least"
+([Bounded Results](/docs/design/bounded-results)).
 
 ## Three questions {#three-questions}
 
@@ -66,13 +70,14 @@ answers to three questions that a graph-returning query language cannot
 avoid. Each one creates the next.
 
 1. **What does a query mean?** Neighbouring parts of a query constrain
-   each other, so no part can be evaluated on its own. The answer is a
-   fixpoint ([Queries and their Meaning](/docs/design/semantics)).
-2. **How is it evaluated without being slow?** The fixpoint has to be
+   each other, so no part can be evaluated on its own. The answer is the
+   full reduction of a join ([Queries and their Meaning](/docs/design/semantics)).
+2. **How is it evaluated without being slow?** The answer has to be
    computed over an index of millions of rows, and syntax cannot
    predict how many rows a pattern will match — so the engine measures
-   before it reads ([Evaluating the Fixpoint](/docs/design/evaluation),
-   [Planning from Measured Cardinality](/docs/design/planning)).
+   before it reads, and bounds every read
+   ([Planning from Measured Cardinality](/docs/design/planning),
+   [Executing a Query](/docs/design/evaluation)).
 3. **How is work reused across queries?** An interactive session reruns
    near-identical queries, so the expensive parts must survive from one
    to the next. There are two kinds of work: what a command reads, and
@@ -100,7 +105,7 @@ page that owns it.
   statement. Statements are the query's only time axis; `;` or a
   newline separates them. A `@label` may be referenced only from a
   *later* statement — same-statement and forward references are parse
-  errors. Top-level statements are independent: their selections are
+  errors. Top-level statements are independent: what they select is
   unioned into the query's nodes
   ([derivation §2](/docs/design/derivation/#decomposition)).
 - **substatement** — any command-plus-scope node within a statement, at
@@ -140,6 +145,11 @@ page that owns it.
   decides whether adding it widens or narrows.
 - **component** — one or more statements connected by label references;
   the unit of the anchor rule and of bindness.
+- **instance**, **thing** — a symbol's places in the index: a declaration,
+  a definition, one file of a module. A statement stands for instances,
+  or, written with `symbol`, for symbols; the conditions in its braces must
+  hold of one *thing* — one instance, the whole symbol, or a container in
+  all its places ([semantics §7](/docs/design/semantics/#selections)).
 - **anchor** — a verb that can produce instances on its own: a name
   pattern, a name filter, `search(...)`, `loc(...)`, a layer literal, or
   `all` (top level only). Every other verb narrows what an anchor produced, so a
@@ -147,9 +157,9 @@ page that owns it.
   before the query runs
   ([semantics §9.2](/docs/design/semantics/#bindness)).
 - **required**, **optional** — whether a command's selection constrains
-  its neighbours. An optional substatement is a display echo: it
-  contributes nodes and edges, and its parent and children survive whether
-  or not it matches ([semantics §9.1](/docs/design/semantics/#required-and-optional)).
+  its neighbours. An optional substatement is a display echo: it is derived
+  from its neighbour's final rows, contributes nodes and edges, and its
+  parent and children survive whether or not it matches ([semantics §9.1](/docs/design/semantics/#required-and-optional)).
   A non-constraining substatement that bridges two constraining ones — two
   routes to them sharing nothing but itself — is required, so the required
   substatements of each statement form one core; `some` makes a
@@ -159,14 +169,19 @@ page that owns it.
   binding component wants results and must be satisfiable; a
   non-binding one is structure or directive, and is silently empty
   ([semantics §9.2](/docs/design/semantics/#bindness)).
-- **result budget** — the per-command cap on distinct symbols a
-  response ships (default 100, `?limit=`, or `limits(symbols=)` on the
-  command); commands never share one budget
-  ([Bounded Results](/docs/design/bounded-results)).
-- **capped (selection)** — a selection whose discovery read hit the
-  safety cap: flagged, excluded from composition, and warned about —
-  distinct from assembly truncation, which only pages a per-node list
-  ([Bounded Results](/docs/design/bounded-results)).
+- **core** — the required substatements of one statement, joined by the
+  lines between them, and read together
+  ([Executing a Query](/docs/design/evaluation)).
+- **symbol cap** — the per-statement cap on distinct symbols a response
+  shows (default 100, `?limit=`, or `limits(symbols=)` on the statement);
+  statements never share one cap
+  ([Bounded Results §2](/docs/design/bounded-results/#result-budget)).
+- **read cap**; **whole**, **cut** — every read that keeps a statement's
+  rows keeps those of at most 1,000 symbols (the read cap) and 10,000 rows.
+  A read within its limits is **whole**; one that reached them is **cut**:
+  its rows are true and some may be missing, and the statement says "at
+  least" — distinct from assembly truncation, which only pages a listing
+  ([Bounded Results §1](/docs/design/bounded-results/#two-kinds)).
 
 
 **What a query means.**
@@ -176,42 +191,33 @@ page that owns it.
   visible instances. It is computable from the command alone, before any
   neighbour has been consulted
   ([semantics §6](/docs/design/semantics/#denotation)).
-- **selection** — \(N_c\), the instances a command holds once the
-  worklist fixpoint has run, closed per symbol; \(N_s\) for a whole
+- **selection** — \(N_c\), the instances a command holds in the full
+  reduction of its core, or, for an optional one, derived from its
+  neighbour; \(N_s\) for a whole
   statement, \(N\) for the whole query
   ([semantics §7](/docs/design/semantics/#selections)). The
   referenced outputs \(O_c\) of a command are earlier statements'
   selections. (The selection *function* \(\sigma_{F_c}\) is
   relational-algebra notation for filtering a row set.)
-- **evidence relation** — \(\hat{E}_{c,n}\), the edge kind that the
-  nesting between a command and a neighbour asks for, read as a relation
-  between *symbols* and oriented from \(c\) towards \(n\); reversing the
-  pair inverts it. It is what a row must have with a constraining
-  neighbour's selection in order to survive
+- **line** — \(x \sim y\), the relation the nesting between a parent and
+  a child asks for: containment reaches the held instance, a reference the
+  named symbol. A row of a core statement survives only if it is related
+  to a surviving row across each line of the core
   ([semantics §7](/docs/design/semantics/#selections)).
 - **populate** — the function a content verb contributes: given a slice
   of layer content, it returns the rows that verb writes for just that
   slice ([semantics §1](/docs/design/semantics/#what-a-verb-denotes)).
   The engine fills a layer's rows by running populates; \(U_c\) is a
   command's populates unioned.
-- **wave** — one probe iteration of the cost-based executor: wave 0 plus
-  the refinement waves, all within a single statement's probe phase.
-- **probe** — one capped question about a set of instances: *are there at
-  most \(k\) of them, and if so which?* It is an id fetch stopped after
-  \(k+1\) rows, so a single database statement answers both halves
-  ([planning §4](/docs/design/planning/#probes)).
-- **resolved**, **capped** — a probe's two outcomes. A **resolved**
-  substatement holds the exact ids of what it probed and reuses them in
-  place of that predicate; a **capped** one hit the cap, its fetched ids
-  are discarded, and it stays predicate-driven. Only anchored substatements
-  probe, so a resolved neighbour is always a required one.
-- **role** — the semi-join image of a resolved neighbour's ids under one
-  relationship, lifted to symbol level: what that neighbour can reach,
-  conjoined into a substatement's predicate to narrow it before it reads
-  ([planning §5](/docs/design/planning/#refinement)). The worklist's
-  *dependency* roles — child, parent, user — are a separate use of the
-  word: they name the direction a notification travels
-  ([evaluation §2.2](/docs/design/evaluation/#run-worklist)).
+- **probe** — the read of a substatement's own words, to the probe cap:
+  its symbols, then their rows. **Whole**, it holds the exact rows and is
+  bound into later reads by its ids; **cut**, it says only that there are
+  more than the cap, and the substatement is fused into its neighbour's
+  read as a test ([planning §4](/docs/design/planning/#probes)).
+- **placement** — the pure function that decides, from what the probes
+  and counts found, where each read ends: a core's root, what is bound by
+  ids, what is fused as a test, and whether a core is read in stages
+  ([planning §5](/docs/design/planning/#placement)).
 - **REFS**, **HAS** — the two edge kinds a nesting can ask for: a
   **REFS** edge is a reference (one symbol calls or uses another), a
   **HAS** edge is containment (a module contains a function). A scope
@@ -219,7 +225,7 @@ page that owns it.
   [relationship words](/docs/syntax/#relationship-modifiers) narrow it —
   `has` to containment, and `refs`, `declares`, `holds` and the role words
   to the references that pass a test on what the reference is. Which edges
-  a nesting asks for is what its evidence relation stands for. What *contains* what is not read off source
+  a nesting asks for is what its line stands for. What *contains* what is not read off source
   ranges — it cannot be, for anything a macro generates — but from a
   depth-first interval the indexer writes down
   ([Containment](/docs/design/containment)).
@@ -298,21 +304,21 @@ obvious; the last for one verb end to end, in SQL and in milliseconds.
   one argument: why the engine has the parts it has, derived from what
   a query returns.
 - **[Queries and their Meaning](/docs/design/semantics)** — how a bag of
-  verbs folds into one predicate and one populate, and why a query's
-  answer is a fixpoint of mutually constraining selections.
+  verbs folds into one predicate and one populate, what a statement stands
+  for, and why a query's answer is the full reduction of its cores.
 - **[Filter Expressions and the Slot Cascade](/docs/design/filter-expressions)**
   — `or`, `and`, `not` inside one dimension, record merge across
   dimensions, and the inheritance law they make explicit.
-- **[Evaluating the Fixpoint](/docs/design/evaluation)** — the phases a
-  statement runs, the monotone worklist that composes neighbouring
-  substatements, and why it terminates.
+- **[Executing a Query](/docs/design/evaluation)** — the reads a
+  statement makes, in order: materialise, probe, place, the core in one
+  read or in stages, the optional statements; and why every row shown is
+  true.
 - **[Planning from Measured Cardinality](/docs/design/planning)** —
-  anchors, capped id probes, and the refinement waves that let one
+  anchors, probes, the estimator, and the placement that lets one
   selective leaf drive a query.
-- **[Bounded Results](/docs/design/bounded-results)** — the two kinds of
-  capping (discovery warns, assembly paginates), the per-command
-  result budget, and the endpoints that recover what a response
-  withheld.
+- **[Bounded Results](/docs/design/bounded-results)** — the read cap and
+  what a cut read says, the per-statement symbol cap, and the endpoints
+  that recover what a response withheld.
 - **[Containment](/docs/design/containment)** — why source ranges cannot
   say what contains what, the depth-first interval and nesting level
   that do, and why folding is a flag on the symbol instead.

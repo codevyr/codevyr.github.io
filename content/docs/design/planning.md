@@ -1,393 +1,226 @@
 ---
 title: "Planning from Measured Cardinality"
-description: "Why syntax cannot predict how much of the index a query touches, and how the engine measures before it reads: anchors, capped id probes, and semi-join refinement with its soundness argument"
+description: "Why syntax cannot predict how much of the index a query touches, and how the engine measures before it reads: probes, counts, one estimator, and a pure placement that decides where each read ends"
 weight: 115
 aliases:
   - /docs/design/cost-based-execution/
 ---
 
 Nothing in a query's syntax says how much of the index it will touch.
-`func` and `mod("amdgpu")` have the same shape and differ by six orders
-of magnitude, and which of them ought to drive a query depends on the
-index it runs against rather than on how it was written. So the engine
-measures first: it asks the index how large each substatement is —
-cheaply, and with a bound on the effort — and lets whatever turns out to
-be small drive the rest. This page gives that scheme: anchoring as static
-eligibility, probes as exact bounded evaluation, refinement as semi-join
-propagation, and the three properties it rests on — probe *exactness*,
-refinement *soundness* against the composition semantics, and
-*termination*.
+`func` and `mod("amdgpu")` have the same shape, but one is every function
+of the index and the other one symbol. Which of them ought to drive a
+query depends on the index it runs against, not on how it was written.
+So the engine measures first: it reads each statement it can read alone,
+to a cap, and lets whatever turns out to be small drive the rest. This
+page gives that scheme: which statements are measured, the probe, the one
+estimator every size comes from, and the placement that decides, from what
+is known, where each read ends. The order in which the reads then run is
+[Executing a Query](/docs/design/evaluation).
 
 ## 1. Motivation {#motivation}
 
-A query language has to decide who chooses the plan, and the cheapest
-answer is to let the syntax carry it. Split a command's conditions into
-*selectors*, which initiate SQL, and *filters*, which contribute WHERE
-fragments; let the user pick between them by how a condition is written
-(`func` versus `func("name")`, plus an explicit `filter=` toggle). The
-tension is that the plan is then fixed before any cardinality is known,
-and the user who now owns it does not know the cardinalities either. For
-
 ```askl
-mod("amdgpu") { func { "drm_dev_enter" } }
+project("linux") mod("amdgpu") { func { "drm_dev_enter" } }
 ```
 
-such an engine cannot see that the leaf denotes a handful of rows and
-that everything else should be derived from it. It resolves the bare
-`func` condition into millions of ids, one SQL statement returns 2.67 M
-rows (1.8 GB), and the query takes 53.7 s. Under the model below the same
-query returns the identical result from kilobyte-sized, index-driven SQL
-statements.
+Read in the order it is written, this query would enumerate the bare
+`func` under the module and test each function for a call to
+`drm_dev_enter`. Measured, it looks different: the probe of
+`mod("amdgpu")` finds one symbol with 931 rows, the probe of
+`"drm_dev_enter"` finds 5 rows, and `func` is not read alone at all. The
+placement reads the core from `drm_dev_enter`, walks its 211 references
+and 13 containment rows up to the functions that hold them, and binds the
+module by its ids. On dev the whole request answers, whole, in well under
+a second.
 
 ## 2. Model {#model}
 
-**Substatements and denotations.** A query is a forest of substatements,
-each carrying exactly one command; this page indexes by the command
-\(c\), following [Queries and their Meaning](/docs/design/semantics).
-That page defines the two objects planning starts from — a command's own
-**predicate** \(P(c)\), its filters conjoined with the disjunction of its
-selector branches, and its **denotation**
+A query compiles to a small typed plan, the **IR**, which `?format=explain`
+prints under `== IR ==` and nothing rewrites: one instruction per
+statement, one per *condition* (the line between a statement of a core and
+the statement it is in) and one per *operand* (a source of a statement: a
+label's value, a materialised layer, or every row). Each instruction is a
+numbered value with a row type and no mode: whether a read is whole or cut
+is learned by reading, and nothing in the IR has been read. The meaning of
+the statements, their denotations \(D(c)\) and what they keep, is
+[Queries and their Meaning](/docs/design/semantics).
 
-$$D(c) \;=\; \{\, x \in \mathrm{Inst} \;:\; x \models P(c) \,\}\,,$$
+Planning is one **pure function** of the IR, the sizes measured so far and
+the budgets: no database, no clock, no cache state. It decides which
+instructions are read by themselves, which are fused into the read that
+consumes them as a test, which statement each core is read from, and
+where no placement keeps a read within the budgets. One rule bounds what
+it may contain:
 
-the symbol instances satisfying it, drawn from \(\mathrm{Inst}\), the
-universe of instances the query can see
-([semantics §6](/docs/design/semantics/#denotation)). Each nested
-substatement also carries a **relationship** to its parent,
-\(\mathrm{rel}(c) \subseteq \{\mathrm{REFS}, \mathrm{HAS}\}\), a set of
-**edge kinds**: \(\mathrm{REFS}\) is a reference edge, one symbol naming
-another; \(\mathrm{HAS}\) is a containment edge, one symbol enclosing
-another. The `{ }` default is both kinds, and an edge of either then
-counts. A [relationship word](/docs/syntax/#relationship-modifiers) can
-narrow \(\mathrm{REFS}\) further, to the references that pass a test
-(ordinary, declaring, holding, or stating a role); the test travels with
-the edge kind into every read of that edge and changes nothing in the
-model.
+> A rule of the placement exists only to keep a read exact or within its
+> budget; a rule that only makes a correct plan faster belongs in that
+> read's SQL, proved by `EXPLAIN ANALYZE`.
 
-**Composition.** Execution does not return \(D(c)\); it returns the
-**selection** \(N_c \subseteq D(c)\), the fixpoint of the worklist
-propagation in which neighbouring substatements constrain each other
-through **edge evidence**
-([semantics §7](/docs/design/semantics/#selections)). Write
-\(\mathrm{sym}(x)\) for the symbol an instance \(x\) belongs to, and
-\(\hat{E}_{c,n}\) for the evidence relation between \(c\)'s symbols and
-neighbour \(n\)'s — the edges of the kinds their nesting asks for,
-oriented from \(c\)'s side, so that \(\hat{E}_{c,n}\) is the union of its
-per-kind parts \(\hat{E}^{\mathrm{rel}}_{c,n}\). The **constraining
-neighbours** of \(c\) — its parent, each required child, each `use()`
-provider — impose one condition each, and a row of \(c\) survives only
-with evidence to every one of them; optional neighbours impose no condition
-of their own, on either edge — though an optional neighbour may still
-*supply* a selection to a substatement that has none
-([Required Statements and Bindness](/docs/design/semantics/#required-and-bindness)).
-This page uses one direction of that equation, once per constraining
-neighbour \(n\):
+## 3. Which statements are measured: anchors {#anchors}
 
-$$N_c \;\subseteq\; \bigl\{\, x \in D(c) \;:\; \exists\, y \in N_n.\; \bigl(\mathrm{sym}(x),\, \mathrm{sym}(y)\bigr) \in \hat{E}_{c,n} \,\bigr\}$$
-
-Each constraining neighbour is thus a necessary condition on \(N_c\) *on
-its own*, dropping the others being a weakening — which is what lets the
-refinement below pick whichever single one it likes. Evidence is matched
-per symbol, since only \(\mathrm{sym}(x)\) occurs on the left; §5's roles
-are lifted to symbol level for exactly that reason.
-
-**Monotonicity.** The worklist only ever narrows: at every intermediate
-stage the current selection of any substatement is a superset of \(N_c\).
-That is a statement about the worklist's own stages; the probe
-resolutions below are a separate sequence, and §6 argues about them by
-induction on the wave that produced them.
-
-The planning problem: decide, per substatement, whether to materialise
-\(D(c)\) independently, derive it from neighbours, and in what order —
-using the index itself as the cardinality oracle.
-
-## 3. Static eligibility: anchors {#anchors}
-
-Materialising \(D(c)\) is only *meaningful* for some substatements. A
-substatement is **anchored** iff its predicate contains at least one
-**anchor** — a verb that can produce instances on its own, defined
-together with the completeness rule it feeds in
-[semantics §9.2](/docs/design/semantics/#bindness).
-
-What matters to planning is the converse. A command of pure constraints —
-bare type selectors, `project(...)`, a `context` line — has a denotation the
-size of the index, never worth materialising unconstrained, so such
-substatements never probe on their own: they derive, and may resolve in a
-refinement wave once a neighbour's role bounds them (§5). Anchoring
-answers *may this substatement drive a wave of its own?* Cost, measured
-next, answers *should it, and when?*
+A statement whose own words **name a start** — a name, a glob, or a source,
+`all` among them — and can be read in one database statement is
+**anchored**, and it is measured on its own words before anything else is
+read ([semantics §9.2](/docs/design/semantics/#bindness)). A statement of
+pure constraints — a bare type word, `project(...)`, a `context` line — has
+a denotation the size of the index. It is never read alone: it is reached
+from a neighbour, as a walk or as a test in the neighbour's read. An
+optional statement is never measured either: it is read once, after its
+core, from its neighbour's final rows.
 
 ## 4. Probes {#probes}
 
-**Definition.** A **probe** asks one question about a set \(X\) of
-instances: *are there at most \(k\) of them, and if so, which?* For the
-cap \(k\),
+A **probe** reads a statement's own words the way every read keeps a
+statement's rows ([Bounded Results §1](/docs/design/bounded-results/#two-kinds)):
+first its symbols, at most the probe cap \(k\) of them and one more, then
+every row of those symbols, at most \(10k\) rows and one more. It comes
+back
 
-$$\mathrm{probe}(X, k) \;=\; \begin{cases} \mathrm{ids}(X) & \text{if } |X| \le k \\ \textbf{Capped} & \text{otherwise} \end{cases}$$
+- **whole** when it found at most \(k\) symbols whose rows fit \(10k\): it
+  holds the statement's exact rows, \(D(c)\), and the plan knows their
+  number (`known=measured`);
+- **cut** otherwise: there are more than the cap, and its rows are kept
+  only as a lower bound.
 
-One database statement answers both halves: the engine fetches instance
-ids for \(X\) and stops after \(k+1\) of them — a `LIMIT k+1` over an
-ids-only projection. A \((k{+}1)\)-th row means **Capped** and the fetched
-ids are discarded; anything short of it is the whole of \(X\).
+One `LIMIT` one row past the cap tells the two apart: a read that returns
+as many rows as its limit was cut. A probe on one symbol with many rows
+(`init_module`, thousands of instances under one name) is whole in
+symbols; the row budget decides it.
 
-Two deliberate choices. First, the probe is an id-fetch, **not**
-`COUNT(*)`: the scan cost is identical, but a below-cap probe returns the
-set *exactly* — the substatement never evaluates its predicate again.
-Second, the projection is ids-only, so a capped probe's cost is bounded
-at \(k+1\) id rows regardless of how wide the underlying rows are.
+All of a tree's probes run concurrently, once each (`probes:` in an
+explanation), after the tree's layers are made. A statement whose source
+is a label or a layer is given its rows instead, to the same cap.
 
-**Wave 0.** After layer materialisation, every eligible substatement
-(anchored, with a fusable single-query predicate) probes its denotation
-concurrently. Those below the cap become **resolved**, holding
-\(\mathrm{ids}(D(c))\); the rest are **capped**.
+**Probe exactness.** Suppose the probed words are *fusable* — all of them
+go into the one database statement the cap limits, so nothing is filtered
+after the limit — and the probe and the later reads see the same layers.
+Then a whole probe is \(D(c)\). The first condition is why only a
+statement read in one database statement is probed: a limit applied
+before a later condition would return a truncated set that the condition
+thins again. The second is why probes run after the tree's layers are
+made, under the visibility the reads use.
 
-## 5. Refinement {#refinement}
+## 5. Placement {#placement}
 
-**Roles.** Write \(\mathrm{res}(\cdot)\) for a substatement's resolved id
-set and \(\mathrm{inst}(I)\) for the instances a set \(I\) of ids names —
-the coercion that lets an id list stand where §2 speaks of instances. For
-an arbitrary set \(S \subseteq \mathrm{Inst}\) and one edge kind
-\(\mathrm{rel}\), the **role** \(\rho_{\mathrm{rel}}(S)\) is the
-semi-join image of \(S\) under that kind, taken in the direction that
-puts the candidate on the left and lifted to symbol level:
+The placement of one core (its required statements, joined by their
+lines) decides three things.
 
-$$\rho_{\mathrm{rel}}(S) \;=\; \{\, x \in \mathrm{Inst} \;:\; \mathrm{sym}(x) \in \mathrm{rel\text{-}image}(S) \,\}$$
+**The root.** Every statement the core can be read from is an
+alternative: one read whole and bound by its ids, or one whose words name
+a start. For each, the estimator (§6) says how much work the read rooted
+there does: its own rows, then each walk from a statement bound by ids to
+one that is not, each as a share of the budget it is read under. The
+alternative with the least work drives (`why=cheapest`), a range
+certainly below another first, else measured sizes, else guesses, unknown
+the largest, and a tie to the lower statement number. Where alternatives
+differ in walks nobody has measured, the engine first counts those walks,
+each to its budget (`counts:`). A core in which no statement names a
+start (`all { some func }`) is driven by its statement with the smallest
+own read, and that read and each walk from it are held to 10,000 rows
+(`why=budgeted`).
 
-where \(\mathrm{rel\text{-}image}(S)\) is the set of symbols joined by a
-\(\mathrm{rel}\) edge to the symbol of some member of \(S\). The lifting
-matters: because evidence matches per symbol (§2), roles must too, or a
-refined set could drop a co-instance the worklist would have kept. Two
-properties carry the soundness argument of §6.
+**From the root outward**, line by line: a statement read whole is bound
+into the read by its ids (`ids`), and its line is a test both ways; a
+statement not read whole is fused into the line that reaches it as a test
+(`test`), one level deeper. Optional statements are placed after their
+core, each read from the final rows of its neighbour toward the core.
 
-- **Domination.** For every \(S\) and every edge kind, the instances that
-  something in \(S\) evidences *through that kind* are inside the role:
-  \((\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[S] \subseteq \rho_{\mathrm{rel}}(S)\),
-  writing
-  \((\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[S] = \{\, x \in \mathrm{Inst} : \exists\, y \in S.\; (\mathrm{sym}(x), \mathrm{sym}(y)) \in \hat{E}^{\mathrm{rel}}_{c,n} \,\}\)
-  for the inverse image of \(S\) under evidence of that kind.
-  The role reads the same edges at the same symbol level and adds none of
-  the conditions a read may impose on top (direct-only containment, the
-  result budget), so it can only be the more permissive of the two.
-- **Monotonicity.** \(S \subseteq S'\) implies
-  \(\rho_{\mathrm{rel}}(S) \subseteq \rho_{\mathrm{rel}}(S')\), the image
-  being an existential over \(S\).
+**Whether one read is enough.** One read may hold at most 48 tests and
+nest them at most 8 levels deep. A core whose one read would exceed either
+is stopped (`stop … why=tests` or `why=depth`) and read in stages, each
+round placed by the same function from what the rounds before it found
+([Executing a Query §4](/docs/design/evaluation/#stages)). The stages and
+the rings use the same choice of driver as the root.
 
-**Waves.** For a resolved neighbour \(n\), command \(c\) re-probes the
-intersection \(D(c) \cap \rho_{\mathrm{rel}}(\mathrm{inst}(\mathrm{res}(n)))\)
-— its own denotation, narrowed to what the neighbour can reach. When the
-relationship carries both edge kinds, one conjunctive role would be
-unsound (an edge of *either* kind is evidence), so the neighbour
-contributes one probe per kind — a **branch** — and \(c\) resolves iff
-every branch resolves, its set being the union of the branch results.
-With one neighbour bound, a branch *combination* is a single branch; with
-several (below) it is one branch per bound neighbour, their product capped
-at four, a candidate with a wider fan-out staying on the predicate path.
-Because the branches are
-unioned, a resolved set can hold more than \(k\) ids: the cap bounds each
-branch, not their union. Waves iterate to a fixpoint: a substatement
-resolved in wave \(i\) can serve as the binding for its other neighbours
-in wave \(i+1\), so constraint flows across the tree.
+## 6. The estimator {#estimator}
 
-**Binding choice.** Composition is on demand, tightest neighbour first. A
-candidate first binds its **smallest** resolved neighbour alone: a role's
-evaluation cost scales with the bound set, and when one neighbour can bound
-the statement, conjoining a broad one buys no resolving power and costs a
-great deal. Only when that attempt caps does the next widen by one
-neighbour, and a candidate re-probes only under a composition **strictly
-more restrictive** than any it has tried — a neighbour composed in anew,
-or one that has narrowed since. The refined result is a larger — still
-sound — superset; the worklist narrows the rest. Binding any subset of the
-constraining neighbours is sound: by §2 each is a condition \(N_c\) must
-satisfy regardless of the others, so refining against some of several
-siblings keeps every row the conjunction can keep and merely leaves the
-others' conditions to the worklist.
+Every size the placement reads comes from one estimator, a pure function
+of what the probes, the given rows, the counts and the stages found. It
+answers one question about a read: how much it will work and how many rows
+it will keep, each with how it is known:
 
-## 6. Properties {#properties}
+| `known=` | means |
+|---|---|
+| `measured` | exactly: counted, or read whole |
+| `bound` | at most an upper end, from counts |
+| `atleast` | at least a lower end above zero, from counts |
+| `guess` | no upper end and no lower end above zero; never checked |
+| `unknown` | nothing is known |
 
-**Theorem 1 (probe exactness).** Suppose the probed predicate is
-**fusable** — all of it goes into the one database statement the cap
-truncates, so nothing is filtered after the limit — and the visible layer
-set is the same when the probe runs and when the read runs. Then a wave-0
-resolution equals \(\mathrm{ids}(D(c))\), and a refinement resolution
-equals
-\(\mathrm{ids}\bigl(D(c) \cap \rho_{\mathrm{rel}}(\mathrm{inst}(\mathrm{res}(n)))\bigr)\).
-In both cases the cap never truncated the returned set (it fired only in
-the discarded Capped case), so resolutions are deterministic and complete
-for their predicate.
+A measurement beats a bound, which beats a guess, and a guess is never
+allowed outside the bounds. A test never adds rows, so a statement no
+larger by its words than one whose size is known takes that size's upper
+end. Unknown compares as the largest.
 
-The first hypothesis is why eligibility asks for a single-query predicate
-(§4): a limit applied *before* a later condition would return a truncated
-set that the condition then thins again, exact for nothing. The second is
-why probes run after layer materialisation and against the visibility the
-read will use — \(\mathrm{Inst}\) must not move underneath an id list.
+**What an estimate may decide.** It orders the reads: which statement
+drives, which stage goes first. A statement **known** to exceed the cap —
+by a measurement or a bound, never a guess — is not read alone but fused.
+No guess decides whether a read is whole: every read still reports whole
+or cut by its own limit. So an estimate that is wrong can make a read cut
+that another root would have read whole, and costs time; it never makes a
+row false. An explanation prints what the estimator said beside each read
+it placed (`work=`, `kept=`, `known=`) and what the read did (`actual=`,
+`walked=`), and a debug build refuses a query on which a measured or
+bounded `kept` was exceeded, so the test suite checks the estimator on
+every query it runs.
 
-**Theorem 2 (soundness).** Every resolved set is a superset of the
-selection: \(N_c \subseteq \mathrm{inst}(\mathrm{res}(c))\), provided each
-binding it was obtained from is a constraining neighbour of §2.
+## 7. Budgets {#budgets}
 
-For wave 0 the proviso holds outright: an anchored command is never
-optional ([semantics §9.2](/docs/design/semantics/#bindness)), and wave 0
-probes only anchored substatements (§3), so every wave-0 resolution is a
-required neighbour's and hence a conjunct of the composition in its own right. How
-many siblings it has does not enter the hypothesis — under a conjunction
-each of them is a separate necessary condition, so binding one is a
-relaxation and never an overreach.
+| Budget | Value | Bounds |
+|---|---|---|
+| read cap | 1,000 symbols, every row of each, at most 10,000 rows | every read that keeps a statement's rows |
+| probe cap | 1,000 symbols, at most 10,000 rows | a probe (§4) |
+| target walk | 30,000 references | a walk from a target: the references to a set of symbols |
+| extent walk | 500,000 rows | a walk of an extent: what a set of instances holds or refers to |
+| all rows | 10,000 rows | the driver of a core nothing starts, and each walk from it |
+| tests (K) | 48 | the tests one read holds |
+| depth (D) | 8 | how deep the tests of one read nest |
+| stage reads | 4 per statement | a core read in stages |
 
-Refinement waves also probe pure-constraint substatements, which may be
-optional, and the binding step does not consult the role — it does not need
-to. An optional substatement has no anchor, so it resolves only through a
-neighbour that is already resolved. And it is optional precisely because it
-reaches constraining substatements along at most one route
-([semantics §9.1](/docs/design/semantics/#required-and-optional)): every constraining
-neighbour it could later bind lies on the side it resolved through, where
-the neighbour it bound is already resolved and, by permanence (Theorem 3),
-is never bound back. Using an optional statement's resolved set to resolve
-something further along that route is supplying, which the rule for optional
-statements allows. A substatement with routes to two constraining
-substatements — the bare `func` in `func { "a" ; g"x*" }` — is required, so
-binding it is a
-conjunct of the composition like any other: on ucx,
-`func { "ucp_worker_create" ; g"ucp_*" }` answers the 31 symbols the
-query asks for, and `func { "nonexistent" ; g"ucp_*" }` answers nothing.
-
-*Proof sketch, by induction on the wave in which a set was resolved.*
-Wave 0: \(\mathrm{res}(c) = \mathrm{ids}(D(c))\) by Theorem 1, and
-\(N_c \subseteq D(c)\) by definition. Wave \(i+1\): let \(c\) resolve by
-binding \(n\), itself resolved in some wave \(\le i\), and take
-\(x \in N_c\). Then \(x \in D(c)\), and since \(n\) constrains \(c\), §2
-gives \(y \in N_n\) with
-\(\bigl(\mathrm{sym}(x), \mathrm{sym}(y)\bigr) \in \hat{E}_{c,n}\). That
-relation is the union of its per-kind parts, so the witnessing edge has
-some kind \(\mathrm{rel}\), and
-\(x \in (\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[N_n]\). The induction
-hypothesis gives \(N_n \subseteq \mathrm{inst}(\mathrm{res}(n))\), so
-domination followed by monotonicity (§5) yields
-
-$$x \;\in\; (\hat{E}^{\mathrm{rel}}_{c,n})^{-1}[N_n] \;\subseteq\; \rho_{\mathrm{rel}}(N_n) \;\subseteq\; \rho_{\mathrm{rel}}\bigl(\mathrm{inst}(\mathrm{res}(n))\bigr)$$
-
-and hence \(x \in D(c) \cap \rho_{\mathrm{rel}}(\mathrm{inst}(\mathrm{res}(n)))\),
-which by Theorem 1 is what that kind's branch enumerates. So there is a
-combination — with one neighbour bound, the single branch for
-\(\mathrm{rel}\); with several, the same argument per neighbour picks one
-branch of each — all of whose branches \(x\) satisfies, and \(c\)'s
-resolved set, being the union over combinations, keeps \(x\). ∎
-
-Soundness is exactly the contract both consumers (§7) require: a resolved
-set is *exact in composition* — it may exceed \(N_c\), never undershoot it.
-
-**Theorem 3 (termination).** The refinement loop runs at most
-\(\lvert\text{substatements}\rvert\) waves. Two things bound it.
-*Permanence*: a resolved substatement keeps the set it resolved to, is
-never re-probed, and never returns to being capped, so the number of
-unresolved substatements never rises. And the *retry rule* of §5: a
-candidate re-probes only under a composition strictly more restrictive
-than any it has tried, and compositions are bounded by its neighbour
-count. So a wave that resolves nothing does **not** end the loop — that is
-exactly when a wider composition is worth trying — and the loop ends when
-no candidate has an untried, more restrictive composition left. The engine
-caps the rounds at the number of substatements as a backstop; the bound
-has never been what stopped a real query.
-
-## 7. Consumers of resolved sets {#consumers}
-
-- **Emission.** A resolved substatement's read conjoins the id list with
-  its predicate: the current-instance query becomes a primary-key fetch, while
-  the predicate's contributions to the neighbourhood families remain
-  byte-identical to the unprobed emission (Theorem 1 makes the conjunction
-  a no-op on the current family).
-- **Scopes.** The scope builders hand a resolved neighbour's ids to the
-  neighbourhood and containment queries in place of a *condition* the
-  index would otherwise materialise in full — by Theorem 2 the id set
-  over-approximates every row the composition can keep, so nothing valid
-  is scoped away. An empty resolved set still scopes (the neighbour
-  matches nothing); it never widens to unscoped. This substitution is what
-  removed the multi-million-row scope resolution of §1.
-
-The worklist downstream is unchanged; probes only ever hand it smaller,
-exact inputs.
+An explanation prints the first group under `limits:` and the walk budgets
+under `budgets:`. A walk that runs past its budget is cut, and so is the
+read it belongs to ([Bounded Results](/docs/design/bounded-results)).
 
 ## 8. Implementation notes {#implementation-notes}
 
-The probe SQL was validated with `EXPLAIN ANALYZE` against a production
-index (5.9 M symbols, 23.3 M references) before any engine work, and the
-rule it eventually forced is design rather than tuning: every role — containment
-and reference alike — is handed to the database as a materialised
-subquery, because otherwise its planner declines to drive the probe from
-the small role set and scans the main tables in full instead (seconds,
-against milliseconds when the small side drives) — a role only pays if
-it is what the read is driven from.
+**Fences.** A part of a read that must be read from the small side is
+written as a materialised part of the SQL statement (`fenced` in an
+explanation): the database computes it first and joins the real rows to
+it. A walk is fenced at its budget, so it reads no further than the budget
+however the rest of the statement is planned; an id set bound into a read
+is fenced too (`ids %n fenced`).
 
-The containment roles were materialised from the start; the reference
-roles were not, because measured with a handful of ids they were fast.
-That hid a product of two facts. A role holds at most `cap` ids, and the
-database estimates a parameterised id array at a fixed ten rows whatever
-its length, so a cap-sized role looks a hundred times smaller than it is
-and the planner drives from the other side — every symbol in the
-project. And `LIMIT k+1` only rescues that plan when rows exist: the
-empty answer, which is what a refinement round asks for most, has no
-early exit and is paid in full. One such probe took eleven seconds to
-return nothing. Materialising the role is a fence rather than a better
-estimate — the planner's row count for the materialised set was still off
-by a factor of fifty on the measured plan — but it computes the small side
-first and joins the real rows, which is all that is needed.
+**Canonical binds.** Every id set bound into a read is sorted and
+deduplicated before it is rendered. Reads are cached by their SQL and
+binds ([Caching](/docs/design/caching)), so two reads of the same set
+render the same binds, whatever order the set was built in.
 
-Probes run in combined visibility through the in-RAM SQL cache, so repeat
-and refinement probes are cache hits. All id binds are canonicalised
-(sorted, deduplicated): id lists otherwise arrive in selection order,
-which varies with concurrent completion order, and the cache keys on
-rendered binds — non-canonical binds turned identical queries into
-guaranteed misses.
+## 9. Configuration {#configuration}
 
-## 9. Evaluation {#evaluation}
+`--probe-cap` / `ASKL_PROBE_CAP` (default 1000) sets the probe cap and the
+read cap together, so that a whole probe and a whole read name one
+threshold. `0` lifts the read cap: reads are unbounded, and every probe of
+a statement that has rows comes back cut. The walk budgets, K, D and the
+stage reads are constants of the engine (`askld/src/plan/budgets.rs`).
 
-The §1 query, byte-identical output at both ends:
+## 10. Prior art {#prior-art}
 
-| Stage | Latency |
-|--:|--:|
-| syntax-directed baseline | 53.7 s |
-| planning from measured cardinality | ≈0.3 s |
-
-Between the two rows lie probes and refinement (§4–§5), the on-demand,
-tightest-first composition that stops a broad neighbour from costing
-more than it narrows, resolved ids substituted into scopes (§7), and the
-two database details of §8 — materialised roles and canonical id binds.
-
-## 10. Configuration {#configuration}
-
-`--probe-cap` / `ASKL_PROBE_CAP` (default 1000) sets the cap \(k\) of §4,
-and with it the resolution threshold. `0` disables resolution outright:
-every probe caps, and every read stays predicate-driven — the state the
-rest of this page argues against, kept reachable so it can be measured.
-
-The same number is the safety cap on every discovery read — selections,
-families, derives and filters all carry `LIMIT k+1`, so "resolved" and
-"not truncated" name one threshold — and `0` lifts that bound too. What a
-read that hits it means for composition is the subject of
-[Bounded Results](/docs/design/bounded-results).
-
-## 11. Prior art {#prior-art}
-
-The probe-and-refine loop resembles **semi-join reduction** from
-distributed query processing — the SDD-1 line of work, and Bloom-filter
-joins after it — where a site is shipped a projection of its neighbour so
-that rows with no join partner are discarded before the expensive
-operation runs. §5's roles have the same shape: a resolved neighbour's
-ids are conjoined into another substatement's predicate, and the
-reduction is safe precisely because it only ever over-approximates
-(Theorem 2). **Sideways information passing** in Datalog evaluation and
-**adaptive query processing** in database engines cover the other half —
-using a partially computed result to plan the rest, rather than
-committing to a plan before anything is known. What differs here is that
-the oracle is the index itself rather than a statistics estimate, and
-that a probe may deliberately give up: the cap turns "how many?" into
-"few enough to enumerate, or not", which is the only question the
-consumers in §7 ask.
+Shipping a resolved neighbour's ids into another statement's read is
+**semi-join reduction** from distributed query processing, where a site is
+shipped a projection of its neighbour so that rows with no partner are
+discarded before the expensive operation. Choosing the next read from what
+earlier reads found is **adaptive query processing**. What differs here is
+that the measurements come from the index itself, by bounded reads, rather
+than from statistics, and that a measurement may deliberately give up: the
+cap turns "how many?" into "few enough to read whole, or not".
 
 ## Where to read more
 
-- [Queries and their Meaning](/docs/design/semantics) — the predicate
-  and denotation this page plans for, required statements and bindness.
-- [Evaluating the Fixpoint](/docs/design/evaluation) — the worklist
-  fixpoint the resolved sets are handed to.
-- [Partitioning a Materialisation](/docs/design/shards) — the layer forest probes and
-  reads execute against.
+- [Queries and their Meaning](/docs/design/semantics) — the denotation and
+  the law the plan is read for.
+- [Executing a Query](/docs/design/evaluation) — the order the placed reads
+  run in, and the stages.
+- [Bounded Results](/docs/design/bounded-results) — what a read that
+  reaches its limit keeps and says.
+- [Reading an Explanation](/docs/explain) — the `placement:` lines and
+  their keys.

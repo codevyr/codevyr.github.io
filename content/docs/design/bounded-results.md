@@ -1,125 +1,123 @@
 ---
 title: "Bounded Results"
-description: "Why no read returns too much data at any level — the two kinds of capping, the per-command result budget, and the pagination channel that recovers what a response withheld"
+description: "Why no read returns too much data at any level — the read cap and what a cut read says, the per-statement symbol cap, the listing cap, and the pagination channel that recovers what a response withheld"
 weight: 130
 ---
 
 Every query the engine runs is bounded twice: once while *discovering*
 which symbols answer the query, and once while *assembling* the response
 that carries them. This page states the law that keeps the two apart,
-because they fail differently: a discovery bound threatens correctness,
-an assembly bound only threatens completeness of a listing. The engine
-treats them accordingly — one warns and refuses to propagate, the other
-marks and paginates.
+because they fail differently: a discovery bound threatens completeness
+of the answer, an assembly bound only completeness of a listing. The
+engine treats them accordingly — a cut read says what may be missing, a
+capped listing is marked and paged. Neither ever shows a false row.
 
 The page assumes [Planning from Measured
-Cardinality](/docs/design/planning): probes, anchors, and the refinement
-waves. Here we care about what happens when a bound is *hit*.
+Cardinality](/docs/design/planning) and [Executing a
+Query](/docs/design/evaluation). Here we care about what happens when a
+bound is *hit*.
 
-## 1. The two kinds of capping {#two-kinds}
+## 1. Discovery: the read cap {#two-kinds}
 
-**Discovery capping is a correctness hazard.** A statement resolves by
-reading rows — its own matches, or its neighbours' parents and children.
-Every such read carries `LIMIT k+1` where \(k\) is the safety cap
-(`--probe-cap`, shared with the probe so "resolved" and "not truncated"
-name the same threshold). If the read returns \(k+1\) rows, the
-statement's selection is **capped**: a truncated, order-arbitrary subset
-of the true answer. Three rules follow:
+**Every read that keeps a statement's rows counts symbols.** A statement's
+own read, a probe, a compiled core's rows of each statement, the derive
+of an optional statement and a leaf tested per row all keep the rows of at
+most \(k\) symbols — the read cap, 1,000 by default (`--probe-cap`) —
+every row of each, and at most \(10k\) rows in all. Each is written with a
+`LIMIT` one past what it may keep, so the rows it returns say whether it
+stopped short. A walk is bounded the same way by its budget
+([Planning §7](/docs/design/planning/#budgets)). A read comes back in one
+of three states:
 
-1. A capped selection is *flagged* (`Selection.capped`) and the flag
-   survives every path that copies or derives from it — including the
-   derive path, where a receiver's own filter can shrink the re-read
-   below the cap and hide the truncation.
-2. A capped selection is **not a participant in composition**: it
-   neither narrows its neighbours nor is narrowed by them. Constraining
-   from an arbitrary subset would silently drop correct answers; the
-   engine retries the read once a neighbour's constraint makes it more
-   selective, and composes only then.
-3. A capped statement is *said*, in one sentence for every read that
-   stopped at its limit: ``at least N symbols in `X`: the read that found
-   them stopped at its limit, so each is a true match and there may be
-   more. Narrow it with …``, with N what the read kept and no total —
-   counting the true size would cost the very scan the cap exists to
-   avoid. A read that kept nothing says ``none found in `X` within the
-   read's limit; there may be some``; one that found every symbol but not
-   every instance of them says ``all N symbols in `X` are here, but not
-   every instance of them was read: …``.
+| Outcome | When | What is missing |
+|---|---|---|
+| whole | within the cap in symbols and the row budget | nothing |
+| cut | more symbols than the cap, or a walk past its budget | symbols |
+| in part | every symbol within the cap, rows past the row budget | instances of some symbols |
 
-**Assembly capping is a pagination invitation.** Once the symbol set is
-settled, the response bounds what each node carries: its instance list and
-its distinct out-edge listing. Hitting these caps sets *markers* —
-`edges_truncated`, and in a `detail=full` response `instances_truncated`
-with an exact `total_instances`; the skeleton carries only
-`instance_count`, what the result holds — never the `capped` flag and
-never a warning. The graph is right, a listing is merely paged, and the
-[pagination endpoints](#pagination) serve the rest.
+**A cut read is a lower bound.** It is cut only by leaving rows out, so
+every row it keeps is a true row of the answer
+([Executing a Query §5](/docs/design/evaluation/#true-rows)). It is used
+all the same: a statement that was not read whole is fused into its
+neighbour's read as a test, a cut stage or label is bound into the core's
+read as a test of its rows, and every statement of a core that took a cut
+input is itself a lower bound. Which rows a cut read keeps is not ordered,
+and can differ between runs.
 
-The boundary between the two is structural: assembly runs strictly after
-the composition fixpoint drains, so nothing capped-for-pagination can
-flow back into discovery.
+**A cut statement says so**, in one sentence, naming the statement and
+counting what the read kept, never a total: counting the true size would
+cost the very scan the cap exists to avoid.
 
-## 2. The per-command result budget {#result-budget}
+```text
+at least 1001 symbols in `func`: the read that found them stopped at its limit, so each is a true match and there may be more. Narrow it with a name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
+```
 
-The response itself is bounded by the result budget
-(`--max-result-symbols`, `?limit=`, or `limits(symbols=)` per command):
-the maximum distinct symbols shipped **per command**. Per command, not
-per response — every selector is its own request with its own budget, so
-a dedicated anchor can never be evicted by a neighbouring command's
-fan-out. (The global variant was tried and produced exactly that failure:
-an anchored symbol whose file path sorted after a large module's derived
-neighbours lost the cap lottery to them.)
+A read that kept nothing says ``none found in `X` within the read's
+limit; there may be some``. A read in part says ``all N symbols in `X`
+are here, but not every instance of them was read: the read stopped at its
+limit of rows, so a line from an instance it left out may be missing.
+Narrow it with …`` (with one symbol: ``the 1 symbol in `X` is here, but
+not every instance of it was read: …``). The response is then marked
+`incomplete`, and its counts are lower bounds
+([Result limits and truncation](/docs/syntax#result-limits)).
 
-Within a command, survivors are chosen deterministically by
-`(path, offset, id)`; a symbol kept by *any* command survives;
-`truncated` reports that some command overflowed. A \(k\)-command query
-can therefore return up to \(k \cdot \text{limit}\) symbols, which
-stays small because per-node payload is independently bounded (§3) and
-\(k\) is the query's own size.
+**Telling "in part" from "cut" costs a look, and the look is bounded.** A
+read past its row budget with every symbol within the cap reads the step
+that ran past it once more, for a row of a symbol it did not keep: none
+found, it is in part; one found, it is cut. That look is read to twice the
+row budget (20,000 rows at the default cap). A look that reaches its limit
+without deciding has settled nothing, and the read says the coarse
+outcome, "at least N symbols", which is always true. The checks the
+engine adds to an answer — the notices, and the check behind the note that
+names `symbol` — are bounded the same way.
 
-The budget also reaches into SQL: leaf reads of budget-bounded verbs are
-bounded by a multiple of the budget (eight times it), so a bare
-enumeration cannot materialise far more rows than the response could ever
-keep. That bound holds only while no neighbour *consumes* the statement's
-rows: a neighbour with a selection of its own clears it, because pruning
-that neighbour against a truncated read would drop correct rows, while a
-neighbour that merely echoes — a bare `{ }` — leaves it in place
-([Evaluating the Fixpoint](/docs/design/evaluation)). A statement that
-stopped at this bound without hitting the safety cap says so with its own
-warning, naming the budget rather than the cap.
+## 2. Assembly: the symbol cap {#result-budget}
 
-## 3. Render-side assembly cap {#render-caps}
+Once the statements are read, the answer shows at most a number of
+symbols **per statement**: the symbol cap, 100 by default
+(`--max-result-symbols`, `?limit=`, or `limits(symbols=)` on the
+statement). A statement shows the first of the symbols it kept by
+`(path, offset, symbol id)`, a symbol's key being its least
+`(path, start offset)` over its instances, and a symbol shown by any of
+its statements is shown. The cap is per statement, so a dedicated anchor
+is never evicted by a neighbouring statement's fan-out. The answer's
+edges and containment are read among the shown symbols only. A query of
+\(k\) statements can therefore show up to \(k\) times the cap.
+
+This is assembly, not discovery: it never narrows what a statement
+selects. Hitting it sets the response's `truncated` flag and never a
+warning; a larger `limits(symbols=)` shows more. On a statement whose
+read was cut, the cap chooses among the rows the read kept, so which
+symbols it shows can differ between runs as those rows do.
+
+## 3. Assembly: per-node listings {#render-caps}
 
 One `listing` cap (`--listing-cap`, default 100; `0` disables) bounds the
-rows in *every* per-node listing — the separate caps collapsed into one
-number after measuring that a uniform cap is safe (a hub at listing=100 is
-~380 KB). Two listings remain:
+rows in every per-node listing:
 
-- **instances per node.** The engine's instances were already bounded by
-  the safety cap; only serialization was not — a single kernel module's
-  931 instances exceeded the 1 MB ceiling on their own. Real code
-  instances sort before sentinel/containment ones, so a truncated list can
-  never misclassify a code symbol as a directory node or drop the
-  definition a renderer looks for. `total_instances` is how many
-  instances of the symbol the answer holds, before the list is capped; the
-  symbol's own total stays with the instances endpoint.
-- **distinct out-edges per node.** Fetched discovery-side as a windowed
-  SQL LIMIT (`row_number() OVER (PARTITION BY from_instance)` with a `+1`
-  sentinel), sized to the largest `listing` any command requests; render
-  trims each node to its own.
-**Call sites per `(from, to)` pair are no longer a listing.** A client
-draws one edge per pair, and a single hot pair was measured carrying 2,454
-of a response's 2,898 edge entries — so `/query` now ships one edge per
-pair with its `occurrence_count`, and the sites themselves are paged by
-the edge endpoint. There is nothing left to cap on that path.
+- **instances per node.** A node's list of instances is capped for
+  payload; one kernel module has 931 instances. Real code instances sort
+  before sentinel and containment ones, so a truncated list never
+  misrepresents what kind of symbol a node is. `total_instances` is how
+  many instances of the symbol the answer holds, before the list is
+  capped; the symbol's own total stays with the instances endpoint.
+- **distinct out-edges per node.** Read as a windowed SQL `LIMIT`
+  (`row_number() OVER (PARTITION BY from_instance_id …)` with a `+1`
+  sentinel), sized to the largest `listing` any statement asks for; each
+  node is then trimmed to its own.
 
-Objects follow the same discipline in `detail=full`: a file entry ships
-only if a kept call site or a kept instance references it. The skeleton
-has no objects map at all — every detail row carries its own path.
+Hitting either sets a marker — `instances_truncated` on the node,
+`edges_truncated` in the response — and never a warning. An edge's call
+sites are not a listing: `/query` ships one edge per `(from, to)` pair
+with its `occurrence_count`, and the edge endpoint pages the sites. In
+`detail=full` a file entry ships only if a kept call site or a kept
+instance refers to it; the skeleton has no objects map, and every detail
+row carries its own path.
 
-The `listing` cap (like the `symbols` budget) is set per command by the
+The `listing` cap, like the symbol cap, is set per statement by the
 [`limits()`](/docs/syntax#limits-verb) verb, on its statement or, on a
-`context` line, for every statement of a block; the server flag is only the
-default.
+`context` line, for every statement of a block; the server flag is only
+the default.
 
 ## 4. The pagination channel {#pagination}
 
@@ -129,12 +127,9 @@ What assembly withheld, three endpoints recover per node and per edge
 - `GET /v1/symbol/{id}/references` pages the references out of a symbol
   in the engine's own `(from_instance, ref)` unit — the same containment
   rule and target choice edge discovery uses, so fetched rows are
-  exactly the withheld edges. The page query is built to stream: source
-  instances walked in id order, each one's references via a lateral in
-  ref-id order, so the plan is an incremental sort that stops at
-  `limit+1` rows — 3 ms per page on a symbol with 931 instances and a
-  million references, where the naive `DISTINCT ON` form took seconds
-  and a 65 MB disk sort.
+  exactly the withheld edges. Source instances are walked in id order,
+  each one's references via a lateral in ref-id order, so the plan is an
+  incremental sort that stops at `limit+1` rows.
 - `GET /v1/symbol/{id}/instances` pages a symbol's instances in display
   order — a keyset over `(object, offset, id)`, so pages append where the
   UI shows them — with an exact total, optionally scoped by `?parent=` to
@@ -153,38 +148,38 @@ landing on one would end pagination early with rows remaining.
 Counts differ by kind, deliberately. An instance total is exact — one
 index-driven count bounded by the symbol's own size. An edge count is
 **capped** ("1000+"): exact out-edge totals for a hub node cost the
-unbounded scan this whole design eliminates.
+unbounded scan this whole design avoids.
 
 ## 5. Truncation and the caches {#caches}
 
-A capped discovery read that populates a layer persists its `truncated`
-bit on the layer row, and the warning is *reconstructed* from that bit
-on every cache hit — a cached truncated result warns exactly like a
-fresh one (see [Search § Truncation
+A `search` that stops at its own per-project limit persists a
+`truncated` bit on the layer it populates, and the warning is
+*reconstructed* from that bit on every cache hit — a cached truncated
+result warns like a fresh one (see [Search § Truncation
 semantics](/docs/design/search#truncation-semantics)). The SQL result
-cache is unaffected by assembly caps: pagination pages bypass it
-entirely, since a page is poor cache currency.
+cache is unaffected by assembly caps: pagination pages bypass it, since
+a page is poor cache currency.
 
 ## 6. Configuration {#configuration}
 
 | Flag | Env | Default | Bounds |
 |---|---|---|---|
-| `--probe-cap` | `ASKL_PROBE_CAP` | 1000 | discovery reads and probes (§1); `0` disables resolution |
-| `--max-result-symbols` | `ASKL_MAX_RESULT_SYMBOLS` | 100 | distinct symbols per command (§2) |
+| `--probe-cap` | `ASKL_PROBE_CAP` | 1000 | the read cap and the probe cap, in symbols (§1); rows at 10 times it |
+| `--max-result-symbols` | `ASKL_MAX_RESULT_SYMBOLS` | 100 | symbols shown per statement (§2) |
 | `--listing-cap` | `ASKL_LISTING_CAP` | 100 | rows per per-node listing: instances, distinct out-edges (§3) |
 
 `0` disables the corresponding cap. Per request, `?limit=` (symbols) and
-`?listing=` override for one response; per command, the
+`?listing=` override for one response; per statement, the
 [`limits(symbols=N, listing=M)`](/docs/syntax#limits-verb) verb overrides
 them, on its statement or, on a `context` line, for every statement of a
-block.
+block. An explanation prints the caps in force under `limits:`.
 
 ## Where to read more {#where-to-read-more}
 
 - [Planning from Measured Cardinality](/docs/design/planning) — the
-  probes and refinement waves that decide *when* a read is attempted.
-- [Evaluating the Fixpoint](/docs/design/evaluation) — the worklist a
-  capped selection abstains from.
+  probes and the budgets of each read.
+- [Executing a Query](/docs/design/evaluation) — where a cut read is
+  used, and why its rows are true.
 - [Layers and layer operations](/docs/design/layers) — where the
   `truncated` bit lives.
 - [HTTP API](/docs/api) — the wire format of everything above.

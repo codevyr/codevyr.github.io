@@ -301,7 +301,7 @@ first:
   the header holds only the declarations, so the answer is empty and the
   note adds `` Another instance of the same symbol does: write `has func
   symbol`. `` With [`symbol`](/docs/syntax/#symbol) the statement stands for
-  the whole symbol, and the query lists the seven functions whose bodies use
+  the whole symbol, and the query lists the eight functions whose bodies use
   `kfree`.
 - **A `some` that found nothing.**
   `` `some type` found nothing that relates to `"main"`, so `"main"` is left out ``.

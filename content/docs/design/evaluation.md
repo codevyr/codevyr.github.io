@@ -1,243 +1,201 @@
 ---
-title: "Evaluating the Fixpoint"
-description: "How the engine computes the fixpoint of mutually constraining selections — the pipeline, the monotone worklist, and why it terminates"
+title: "Executing a Query"
+description: "The reads the engine makes for each top-level statement, in order — materialise, probe, place, read the core, derive the optional statements — and why every row they show is true"
 weight: 110
 aliases:
   - /docs/design/execution-engine/
 ---
 
-[Queries and their Meaning](/docs/design/semantics/#selections) leaves a
-query's answer defined but not computed. Each command's selection is
-given in terms of its neighbours' selections, which are given in terms
-of theirs; the answer is the fixpoint of that mutual recursion. A
-fixpoint is a specification — it says which assignment is the answer
-without saying how to find it, or whether looking terminates.
+[Queries and their Meaning](/docs/design/semantics/#selections) defines
+what a statement selects and keeps: the full reduction of its core, then
+its optional statements derived outward. That is a specification. This
+page is the procedure: the reads the engine makes, in the order it makes
+them, and the argument that every row they show is a row of that
+specification. How the engine decides where one read ends and the next
+begins is [Planning from Measured Cardinality](/docs/design/planning);
+what a read does when it reaches its limit is
+[Bounded Results](/docs/design/bounded-results). Every step below is
+printed by `?format=explain`, under the names used here
+([Reading an Explanation](/docs/explain)).
 
-This page is the procedure. The engine reaches the fixpoint by
-**monotone worklist propagation**: every substatement starts at an
-over-approximation of its selection, the engine narrows one
-substatement at a time against its neighbours, and re-examines only
-what a narrowing could have disturbed. Selections never grow — the one
-property that makes the loop finite, and makes its result independent
-of the order the work happened in.
+## 1. One top-level statement at a time {#trees}
 
-## 1. The data model {#data-model}
-
-Each substatement carries an execution state with four parts: the
-**dependencies** it waits for — other substatements, each edge tagged
-`Necessary` or `Sufficient`
-([semantics §8](/docs/design/semantics/#dependency-kinds)) — the
-**dependents** to notify when its own selection changes, whether it is
-optional ([semantics §9](/docs/design/semantics/#required-and-optional)), and any
-warnings raised while it ran.
-
-The dependents list is the **notification graph**, and it is the only
-structure the loop below walks: when a substatement's selection
-changes, each of its dependents is scheduled to re-evaluate. The two
-lists are deliberately not mirror images of each other. A parent is
-notified *by* its children but holds no dependency *on* them — its own
-readiness is independent, so it can start propagating as soon as it has
-an initial selection, rather than waiting for a scope that may be
-waiting on it. `build_dependency_graph` wires both lists once, from the
-query's nesting and its label references.
-
-## 2. The pipeline {#pipeline}
-
-`compute_nodes` runs five steps: build the dependency graph, check
-anchor completeness, mark optional substatements, compute the initial
-selections, and run the worklist. The fourth step is itself three
-phases per top-level statement, statements in source order —
-**materialise**, **probe**, **read** — and a statement finishes all
-three before the next one starts, the statement separator being the
-only time axis a query has.
-
-The first two phases belong to other pages. **Materialise** runs the
-statement's content verbs against the pre-statement visibility
-snapshot and appends the resulting layers as one atomic materialisation
-([Layers §5](/docs/design/layers/#materialisations)). **Probe** then
-measures before anything is read in full, so that a selective leaf can
-drive the rest of the query
-([Planning from Measured Cardinality](/docs/design/planning)). Neither
-changes the loop below: probing only ever hands it smaller, exact
-inputs.
-
-### 2.1. Initial selections {#initial-selections}
-
-**Read** computes the initial selections concurrently, under the
-statement-complete visibility — a nested layer creator's rows are
-visible to its ancestors' neighbourhood reads and vice versa, which is
-what makes `search("a") { search("b") }` compose:
-
-- `"processRequest"` → resolved by its probe (or predicate query) → initial selection
-- `func`, bare type selectors, `project(...)` → pure constraints: no
-  query of their own; they derive from neighbours during propagation
-- `use("label")` → produces no initial selection (it waits for propagation)
-- a statement written with `forced` → read on its own words, as a top-level
-  statement is; its parent's rows bound nothing of the read
-
-Each initial selection is a superset of the command's final selection,
-because a read applies the command's own predicate and whatever
-neighbour conditions were available, but not the constraints the
-fixpoint has yet to derive. That is the over-approximation the worklist
-starts from.
-
-### 2.2. `run_worklist` {#run-worklist}
-
-The main propagation loop:
-
-```
-for each top-level statement, in the order written (its tree):
-    for each label use in the tree:
-        its label's statement (an earlier tree, at its fixpoint) notifies it
-    seed worklist: every statement of the tree that has_selection()
-
-    while worklist is not empty:
-        stmt = pop statement with smallest selection (fewest symbols first)
-        if stmt has no selection: skip (nothing to propagate)
-        for each dependent of stmt in the tree:
-            result = stmt.notify(dependent)
-            if result.changed:
-                worklist.schedule(dependent)
-```
-
-**One tree at a time.** A label is used only by later top-level statements
+A query's top-level statements run in the order written, one after
+another, each with everything nested in it (a *tree*). A label is used
+only by a later top-level statement
 ([label ordering](/docs/syntax/#ordering-labels-reference-earlier-statements)),
-and nothing else crosses a `;`, so each top-level statement reaches its
-fixpoint before the next starts, and a label use takes its label's final
-rows before anything else notifies it. (With one worklist over every tree
-that was a matter of which equally ready statement was taken first.)
+and a layer a statement makes is visible to the statements after it and
+never to one before it. So when a tree starts, every label it uses holds
+its final rows, and nothing a later tree does can change an earlier one.
+Inside a tree the steps of §2 run in order, and the reads of one step run
+concurrently where nothing binds one to another.
 
-**Seeding.** Only substatements with an initial selection enter the worklist. Substatements like
-`use("label")` produce no selection in `compute_roots`; they take one from
-their label first, as above. (The filter
-is not re-applied when a substatement is popped: its reads carry it.)
+## 2. The steps of a tree {#steps}
 
-**Priority.** Substatements are popped in order of selection size (fewest symbols first). This
-is a heuristic: processing the most-constrained substatements first tends to propagate tight
-constraints early, reducing wasted work downstream. It is free to be a heuristic — §5's
-order-independence means a different order would reach the same fixpoint, only slower.
+1. **Materialise** (`materialise:`). The statements that make content —
+   `search`, `loc`, `layer { … }` — write their rows into new layers,
+   concurrently, against the visibility from before the tree
+   ([Layers §5](/docs/design/layers/#materialisations)). Every later read
+   of the tree sees them.
+2. **Probe** (`probes:`). Every statement whose own words can be read
+   alone is read once on those words, bound by no neighbour, to the probe
+   cap. A probe that comes back whole holds the statement's exact rows; one
+   that comes back cut says only that there are more than the cap
+   ([Planning §4](/docs/design/planning/#probes)).
+3. **Given rows** (`step=given`). A label use is given the rows its label
+   holds, and a statement whose source is a layer is given the layer's
+   rows, each filtered by the statement's own words, to the probe cap.
+   Within it they are counted exact and bound into the core's read as the
+   statement's ids; past it the core's read tests "a row the label holds"
+   or "in one of these layers" instead.
+4. **Counts** (`counts:`). Where the core could be read from more than
+   one end and the ends differ in walks nobody has measured, the engine
+   counts those walks, each to its budget.
+5. **Placement** (`placement:`). A pure function of the query, the counts
+   so far and the budgets decides each core's root, which statements are
+   bound by their ids and which are fused into a read as tests, and
+   whether the core fits in one read
+   ([Planning §5](/docs/design/planning/#placement)).
+6. **Own reads** (`own reads:`). A required statement that is a core by
+   itself is read on its own words, to the read cap.
+7. **The core** (`reads of %n:`). A core of two or more statements is
+   read by one compiled read (§3), in stages first when it does not fit in
+   one (§4). Each statement's kept rows are then read back by id with what
+   they relate to (`step=rows`), and installed: nothing after this changes
+   them.
+8. **Lone label uses**. A label use in no core of two statements is read
+   on its own words and "a row the label holds", after the tree's cores.
+9. **Optional statements** (`optional statements:`, `step=after`). Each
+   is one read from the final rows of its neighbour toward the core, with
+   its own words as the test. They are read level by level outward from
+   the core; no two statements of one level are neighbours, so the reads
+   of a level run concurrently. An optional statement removes nothing from
+   its neighbour, and the edge to it is read once, by its own read.
 
-**Notification.** When substatement A is popped and has a selection, it notifies each entry in
-`A.dependents`, in the role that edge was wired with:
+When every tree has run, the engine says its notices (`step=notices`):
+the warnings and notes about what a statement or a word passed over.
+Where a core came out empty, one read checks whether the same query with
+`symbol` on the statement the note names finds rows (`step=marked`), and
+only then does the note name the word. Last, the answer: each statement
+shows at most its symbol cap of the symbols it kept, and the edges and
+containment are read among the shown symbols only (`step=answer`;
+[Bounded Results §2](/docs/design/bounded-results/#result-budget)).
 
-- **Child role** (parent notifying child): child derives its selection from the parent's
-  current selection — unless the child materialises a layer (`search`, `loc`, `layer { }`),
-  whose selection is its own rows: an empty layer is an *empty* selection and empties the
-  parent like any other empty child, and only a layer that could not run at all is "no
-  opinion". Child enters the worklist if its selection changed.
-- **Parent role** (child notifying parent): the notifying child constrains the parent
-  against its own selection, keeping the parent rows that have evidence with it. Each
-  child does this as it resolves, and applying the constraints one at a time is what
-  makes siblings conjoin — a parent like `func { "a" ; "b" }` keeps the functions that
-  call `"a"` *and* `"b"`, and a child that selects nothing empties it. No child waits
-  for its siblings: each constraint is sound on its own
-  ([semantics §7](/docs/design/semantics/#selections)) and they commute, so §5's
-  order-independence covers the order they arrive in.
-- **User role** (provider notifying user): the user substatement derives from the provider's
-  selection, as if the provider's symbols were its scope.
+## 3. The compiled read {#compiled-read}
 
-**What never travels.** Two kinds of rows are kept out of propagation. A selection whose
-read hit the safety cap is *capped*: it neither narrows a neighbour nor is narrowed by one,
-in either role, until a retry under a neighbour's constraint brings the read below the cap
-([Bounded Results](/docs/design/bounded-results)). And rows a statement read under its
-*result budget* may only travel where they cannot narrow an independent selection: a
-neighbour that merely echoes — a bare `{ }`, optional with an optional subtree — derives from them
-freely, while a neighbour with a selection of its own clears the budget before the read,
-because pruning it against rows that stopped at a `LIMIT` would drop correct answers. Label
-resolution always clears it, since layer hashing needs an exact, order-stable id set. The
-fence sits in `notify`, where both ends of the edge are visible, and asks the rule for optional statements
-itself rather than restating it.
+A core is an acyclic join, and one SQL statement computes its full
+reduction. From the root the placement chose, it walks outward along the
+core's lines, keeps on the way back in only the rows every condition
+admits (the nested tests), and reads each statement back out from what
+its neighbour toward the root kept. A statement whose probe was whole is
+not walked to: its ids are bound into the read, and its line is a test
+both ways. A statement that was not read whole is fused into the line
+that reaches it, as a test.
 
-Selections are shared by reference and copied on write, and a notification works on a
-snapshot of its participants, so a constraint applied mid-propagation cannot move under
-another one.
+On the kernel, `project("linux") "vfs_read" { some func { "rw_verify_area" } }`
+probes both names, whole (2 rows and 4), counts the walks from each end,
+reads from `vfs_read` and binds `rw_verify_area` by its ids:
 
-**`PropagationResult`**. `notify()` returns `PropagationResult { changed: bool }` — a clean
-signal indicating whether the dependent's selection actually changed. Only changed dependents
-are rescheduled, avoiding unnecessary work.
-
-## 3. Convergence {#convergence}
-
-The algorithm terminates because:
-
-1. **Selections only shrink.** Derivation and constraining are monotone: they can only remove
-   symbols, never add them. The lattice height is bounded by the total number of symbols.
-
-2. **Each reschedule reflects a real change.** The worklist only adds a substatement when
-   `result.changed` is true — meaning at least one symbol was removed from its selection.
-
-3. **Unresolvable substatements never enter.** A substatement like `use("missing_label")` — where
-   the label does not exist — is caught at `build_dependency_graph` time and returns an
-   error immediately. A substatement whose provider has no selection simply never gets notified
-   and never enters the worklist. The loop terminates naturally; it does not need to detect
-   or special-case unresolvable substatements.
-
-## 4. Example: label resolution {#label-resolution-example}
-
-```askl
-label("handlers") func("Handle") {  /* A: functions named Handle, labeled "handlers" */
-    "respond"                        /* B: symbols called by Handle */
-}
-use("handlers") {                    /* C: the "handlers" rows */
-    func                             /* D: functions they call */
-}
+```text
+core %1 %2 %3 root=%1 why=cheapest rows=2
+R3 = read %4 driver=walk from=%1 work=37/500000,0/500000 kept=? known=measured,unknown actual=1 walked=37/500000,0/500000 : whole
+     arm refs kind=extent budget=500000 visits=Reference count=37
+     arm has kind=extent budget=500000 visits=Instance count=0
+     test %2 depth=1
+     test %5 depth=2
+     ids %3 fenced
+%14 = compiled %1
+     kept %1 how=ids : Set<Instance, whole> 1
+     kept %2 how=walk along=%4 from=%1 : Set<Instance, whole> 1
+     kept %3 how=ids along=%5 from=%2 : Set<Instance, whole> 3
 ```
 
-Execution trace:
+`vfs_read` keeps one of its two rows, the definition, which calls
+`rw_verify_area`; the declaration in `fs.h` calls nothing
+([§7 of the semantics](/docs/design/semantics/#selections)).
 
-| Phase | Event |
-|---|---|
-| `compute_roots` | A gets selection: `[Handle_1, Handle_2]`. B, C, D get no selection. |
-| `build_dependency_graph` | C.dependencies = `[(A, User, Necessary)]`. D.dependencies = `[(C, Child, Sufficient)]`. |
-| `run_worklist`, first tree, seed | A enters worklist (has selection). B does not (no selection yet). |
-| Pop A | A notifies B (Child): B derives `[respond_1, respond_2]`. B enters worklist. A does not notify C: C is in a later tree. |
-| Pop B | B notifies A (Parent): A is constrained to handles that actually call `respond`. |
-| … | The first tree runs until no selection changes. |
-| second tree | A notifies C (User, because A is labeled "handlers"): C takes A's final rows. C enters worklist. |
-| Pop C | C notifies D (Child): D derives `[init, run]`. D enters worklist. |
-| Pop D | D notifies C (Parent): C is constrained to handles that call the selected functions; A is not (a label is never narrowed by its users). |
-| … | Continue until no selection changes. |
+A `some` statement with nothing beyond it in the core, under a parent
+read whole, is tested per row of that parent instead of walked to: each
+parent row reads a bounded prefix of what it relates to, and the leaf's
+rows are read from the parent rows kept (`how=perrow`).
 
-Each iteration removes symbols or adds nothing. The loop exits when the worklist is empty.
+## 4. A core in stages {#stages}
 
-## 5. Where this sits {#prior-art}
+One read holds at most 48 tests and nests them at most 8 levels deep. A
+core whose one read would exceed either is read **in stages**, from what
+is already known, round by round:
 
-The loop is standard, and it has four names in four literatures. Each of
-them names something about it well.
+- **Seeds**: the core's whole statements, those a probe or a source read
+  whole.
+- **A round** reads a statement next to a whole one by itself, walked to
+  from one whole neighbour and bound by the ids of all of them
+  (`stage=staged`). The cheapest such read goes first; beside it, run
+  concurrently, go those whose every neighbour is whole, which cannot be
+  wasted. A stage that comes back whole makes its statement whole, and its
+  ids are handed on. A whole stage with no rows ends the core: every
+  statement of it is empty.
+- **A cut stage** is not trusted as a set. When nothing is left next to
+  a whole statement, the cut statement is read in a **ring** with the
+  pending statements around it (`stage=ring`), growing by one statement a
+  try while the ring stays within the limits of one read. A ring that
+  comes back whole makes every statement in it whole.
+- **Handed on cut**: when no ring is left to read, a cut statement's rows
+  are bound into later reads as a test (`how=cutstaged`), and every
+  statement of the core is then a lower bound. Each statement gets at most
+  4 stage reads; past them, every statement not yet whole is handed on the
+  same way.
+- **The pass back**: once every statement is whole or handed on, the core
+  is read once as in §3, binding them all, unless the last stage already
+  covered the core.
 
-As a **worklist algorithm** from dataflow analysis (Kildall 1973) it is
-textbook, and the framing supplies §3's argument in the abstract: a
-lattice of values that move in one direction only (here selections,
-which only shrink), a monotone transfer function per node (constrain a
-substatement against its neighbours), and a worklist of the nodes whose
-successors need re-examining. Finite height plus monotonicity gives
-termination.
+The kernel query `project("linux") "vfs_read" { some func { … } }` with
+ten `some func` levels between `vfs_read` and `rcu_report_unblock_qs_rnp`
+would nest 11 levels in one read. It is read in ten stages, from both
+named ends inward, then once more to bind them, and comes back whole.
 
-As a **constraint propagation network** (Gecode, MiniCP) it is the
-closest operational analogy: every substatement is a constraint
-variable, every scope nesting a constraint, and propagation runs until
-all constraints hold at once.
+## 5. Every row shown is true {#true-rows}
 
-As **semi-naive evaluation** in Datalog it is the same shape with the
-direction reversed — Datalog's relations grow towards a least fixpoint,
-while selections here only shrink, so the delta a round carries is a
-removal rather than an addition. **Chaotic iteration** in abstract
-interpretation contributes the property §2.2 relies on: the visit order
-is free, and monotonicity is what makes the answer independent of it.
+Each read reads true rows, and the steps only ever narrow:
 
-What is particular here is what sits in the lattice. Selections are
-instance sets closed per symbol, so a round's transfer function is a
-per-symbol semi-join against a neighbour rather than a rule body — and
-the optional role ([semantics §9](/docs/design/semantics/#required-and-optional)) lets a node
-participate in the result without constraining anyone, which none of
-the four vocabularies has a word for.
+- A whole probe is the statement's denotation; a whole stage holds every
+  row of its statement that the core keeps, since each such row relates
+  to a row of each whole neighbour. Binding either into a later read
+  removes nothing the core keeps.
+- A cut read is cut only by dropping rows or pairs. Every row it keeps
+  still takes part in a match, so a cut stage or label bound as a test can
+  only remove rows, and the answer says so ("at least N").
+- The core's last read is the full reduction of the whole core under
+  those bindings. Whole, it is exact; cut, each row it keeps is a row of
+  the full reduction.
+- An optional statement's read keeps rows related to its neighbour's final
+  rows. When the neighbour was cut, they are still true rows, and the
+  optional statement is cut too.
+
+The engine's tests hold it to this with a reference evaluator
+(`askld/src/reference_answer/`) that computes the law of the semantics
+page directly, uncapped, over fixture indexes: where the engine's answer
+is whole its rows are the evaluator's, and where it is cut every row it
+draws is one of them.
+
+## 6. Where this sits {#prior-art}
+
+The full reduction of an acyclic join by semi-joins is Yannakakis'
+algorithm; shipping a small resolved set into the read of its neighbour is
+semi-join reduction from distributed query processing, and choosing the
+next read from what earlier reads found is adaptive query processing. What
+is particular here is the bound on every read: the engine does not commit
+to reading everything, and a read that reaches its limit is still used,
+as a lower bound that says so.
 
 ## Where to read more
 
-- [Queries and their Meaning](/docs/design/semantics) — what the
-  fixpoint computed here means, and where the initial selections'
-  predicate comes from.
-- [Planning from Measured Cardinality](/docs/design/planning) — the probe
-  phase, and how it shrinks the loop's inputs.
+- [Queries and their Meaning](/docs/design/semantics) — the law these
+  reads compute.
+- [Planning from Measured Cardinality](/docs/design/planning) — the
+  probes, the estimator, and where each read ends.
+- [Bounded Results](/docs/design/bounded-results) — the caps and what a
+  cut read says.
+- [Reading an Explanation](/docs/explain) — every line of the output
+  quoted above.
 - [Layers and layer operations](/docs/design/layers) — the materialise
-  phase, and the visibility each read runs under.
+  step, and the visibility each read runs under.

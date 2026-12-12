@@ -1,6 +1,6 @@
 ---
 title: "From Result to Cache"
-description: "Deriving the engine's structure from what a query returns: selections as fixpoints, upper bounds as cache keys, and why production has to be partitioned"
+description: "Deriving the engine's structure from what a query returns: selections as the full reduction of a core, reads as cache keys, and why production has to be partitioned"
 weight: 95
 ---
 
@@ -18,15 +18,12 @@ the reference and containment edges among them.
 
 $$\mathrm{askl}(Q) \;=\; (N, E)$$
 
-\(N\) is a set of **instances** throughout this page — the same objects
-the \(N_c\) of §3 hold, closed per symbol, so that no instance survives
-without the others of its symbol
-([semantics §7](/docs/design/semantics/#selections)). A reader sees them
-grouped by symbol, and the evidence conditions of §3 are matched at
-symbol level, but every set below is a set of instances. \(E\) is derived
-— the index's edges restricted to the nodes that survive — so the whole
-question is which nodes \(N\) a query selects, and how to avoid
-computing them twice.
+\(N\) is a set of **instances** throughout this page: the rows the
+statements kept ([semantics §7](/docs/design/semantics/#selections)). A
+reader sees them grouped by symbol, one node per symbol, but every set
+below is a set of instances. \(E\) is derived — the index's edges among
+the shown symbols — so the whole question is which instances a query
+selects, and how to avoid computing them twice.
 
 ## 2. Nodes decompose along the syntax {#decomposition}
 
@@ -48,66 +45,54 @@ Write \(D(c)\) for what command \(c\) denotes on its own — the rows its
 own predicate \(P(c)\) matches, filters and selector branches together,
 computable from the command alone
 ([semantics §6](/docs/design/semantics/#denotation)). Selection is
-narrower than that: a row survives only if it also has evidence with what
-**each** of \(c\)'s constraining neighbours selected — its parent, each
-required child, each label provider, collected as \(\mathrm{Cons}(c)\), so
-that `func { "a" ; "b" }` asks for a call to both. Writing
-\(\mathrm{sym}(x)\) for the symbol an instance \(x\) belongs to and
-\(\hat{E}_{c,n}\) for the **evidence relation** between
-symbols — a reference or a containment edge
-([semantics §7](/docs/design/semantics/#selections)):
+narrower than that: a row of a core statement survives only if, for every
+line of the core at its statement, it is related to a surviving row at
+the other end, so that `func { "a" ; "b" }` asks for a reference to both.
+Writing \(L\) for the lines of the core and \(\sim\) for the relation
+a line asks for ([semantics §7](/docs/design/semantics/#selections)):
 
-$$N_c \;=\; \Bigl\{\, x \in D(c) \;:\; \forall\, n \in \mathrm{Cons}(c).\ \exists\, y \in N_n.\ \bigl(\mathrm{sym}(x),\, \mathrm{sym}(y)\bigr) \in \hat{E}_{c,n} \,\Bigr\}$$
+$$N_c \;=\; \Bigl\{\, x \in D(c) \;:\; \forall\, (c, n) \in L.\ \exists\, y \in N_n.\ x \sim y \,\Bigr\}$$
 
 Each \(N_c\) is defined in terms of its neighbours' \(N_n\), which are
-defined in terms of theirs. The system is mutually recursive, and its
-answer is its **greatest** fixpoint: start above it and narrow, a
-command at a time, until nothing changes. Running that loop is
-[evaluating the fixpoint](/docs/design/evaluation); it terminates
-because every step only removes rows.
+defined in terms of theirs. The answer is the greatest solution of the
+system, the **full reduction** of the core: every row kept takes part in a
+match of the whole core. Computing it is
+[executing a query](/docs/design/evaluation).
 
-## 4. A fixpoint resists caching {#fixpoint-resists-caching}
+## 4. A full reduction resists caching {#fixpoint-resists-caching}
 
 The natural thing to cache is \(N_c\) — a command's answer. It is also
 the one thing that cannot be named cheaply. \(N_c\) is a joint
-function of the whole system: add a filter to a *sibling's* child and
-the fixpoint may move, so an honest key for \(N_c\) would have to name
-every command a constraint can reach it from — \(c\)'s whole connected
-component — and, because the reads that fixpoint starts from run under
-whatever earlier statements made visible (§6), every statement before it
-as well. A cache keyed on less would serve one query's answer to another.
+function of the whole core: add a filter to a *sibling's* child and
+the reduction may move, so an honest key for \(N_c\) would have to name
+every statement of the core — and, because its reads run under whatever
+earlier statements made visible (§6), every statement before it as well.
+A cache keyed on less would serve one query's answer to another.
 
 So selections are not cached. Something upstream of them is.
 
-## 5. Cache an upper bound instead {#upper-bound}
+## 5. Cache the reads instead {#upper-bound}
 
-Before the fixpoint runs, each command *reads*: it asks the database
-for a superset of its selection, evaluating its own predicate \(P(c)\)
-together with whatever its neighbours can contribute as conditions
-rather than as results. Write \(\mathrm{nb}(c)\) for those neighbour
-conditions:
+What the engine asks the database for is not \(N_c\) but a sequence of
+reads ([Executing a Query](/docs/design/evaluation)), and a read is named
+by what it asks: its SQL and its binds. Some of them stand far upstream of
+the answer. A statement's **probe** reads its own words and nothing else,
+bound by no neighbour, so it is \(D(c)\), or a lower bound of it when it
+is cut:
 
-$$N_c \;\subseteq\; \llbracket\, P(c) \wedge \mathrm{nb}(c) \,\rrbracket \;\subseteq\; D(c)$$
+$$\mathrm{probe}(c) \;=\; D(c) \quad \text{when whole}, \qquad N_c \;\subseteq\; D(c)$$
 
-The left inclusion is a hypothesis rather than an observation: the
-fixpoint is approached from above, so a read may stand in for a
-denotation as the starting point only because it still contains \(N_c\)
-([semantics §7](/docs/design/semantics/#selections)) — which a read cut
-off by the safety cap may not, so such a read is flagged *capped* and
-withheld from composition
-([Bounded Results](/docs/design/bounded-results)). The right one is
-what makes the read cacheable, for a reason the fixpoint lacks: the
-read's predicate mentions only \(c\) and its immediate neighbourhood.
-Edit one statement of a long query and every command whose visibility
-the edit leaves untouched reads *byte-identically* — same SQL, same
-binds — so it hits the in-RAM result cache without being recomputed.
-Which commands those are is §6's subject, and it is not all of them: an
-edit that changes what a later statement can see changes that
-statement's reads too. Two consequences follow. Interactive editing gets
-cheap, which is what the cache is for; and it pays to make \(P(c)\)
-*tight* rather than merely correct, which is what
-the [planner](/docs/design/planning) does by measuring cardinality with
-capped probes before committing to a plan.
+Its key mentions only \(c\). Edit one statement of a long query and every
+other statement whose visibility the edit leaves untouched probes
+*byte-identically* — same SQL, same binds — so the in-RAM result cache
+can answer it without the database. The core's compiled read, by
+contrast, names every statement of its core, and changes with any of
+them; an optional statement's read names its neighbour's final rows.
+Which reads survive an edit is therefore a question of how far upstream
+they stand, and §6 adds what an edit to visibility does to all of them.
+Interactive editing gets cheaper, which is what the cache is for; the
+[planner](/docs/design/planning) renders every bound id list in one
+canonical order, so that equal reads have equal keys.
 
 ## 6. Visibility joins the key {#visibility}
 
@@ -172,7 +157,7 @@ name guarantees is
 
 ## Where to read more
 
-- [Evaluating the Fixpoint](/docs/design/evaluation) — the fixpoint of §3.
-- [Planning from Measured Cardinality](/docs/design/planning) — making §5's bound tight.
+- [Executing a Query](/docs/design/evaluation) — the reads that compute §3.
+- [Planning from Measured Cardinality](/docs/design/planning) — the probes of §5, and where each read ends.
 - [Caching](/docs/design/caching) — the two tiers of §7.
 - [Partitioning a Materialisation](/docs/design/shards) — the split of §9.

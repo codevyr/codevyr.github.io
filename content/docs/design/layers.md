@@ -233,7 +233,7 @@ lines. The result is a first-class askl selection that downstream verbs compose
 with like any other:
 
 ```askl
-project("linux") search("EXPORT_SYMBOL") { }   // callees of every match
+search("EXPORT_SYMBOL") where project("linux") { }   // callees of every match
 ```
 
 These verbs are **layer-agnostic**. Each provides one populate of the shape
@@ -264,9 +264,9 @@ committing, so a typo'd id fails loudly instead of committing a hollow layer.
 
 `layer { … }` is the low-level primitive the content verbs are built on
 conceptually, and the seam through which synthetic or externally-supplied graph
-rows can be injected into a query. It is not part of the language surface: the
-engine's tests use it to build fixtures, and the syntax reference does not
-list it.
+rows can be injected into a query. It is one of the
+[sources](/docs/syntax/#sources) the syntax reference lists, and the engine's
+tests use it to build fixtures.
 
 ### 6.3. Placement: where an ephemeral row sits {#placement}
 

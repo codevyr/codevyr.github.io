@@ -1,6 +1,6 @@
 ---
 title: "Queries and their Meaning"
-description: "Folding a bag of verbs into one predicate and one populate, and the fixpoint in which neighbouring selections constrain each other"
+description: "Folding a bag of verbs into one predicate and one populate, what a statement stands for, and the full reduction in which the statements of a core constrain each other"
 weight: 105
 aliases:
   - /docs/design/command-algebra/
@@ -17,12 +17,12 @@ those single objects out of the bag is the first half of this page.
 
 The second half says what a query *selects*, which is not what its
 commands denote. A command's denotation is computable from the command
-alone; its selection is not, because each substatement's neighbours
-constrain it and it constrains them back. Meaning here is a **fixpoint
-of mutual constraint** — which decides how a query is evaluated
-([Evaluating the Fixpoint](/docs/design/evaluation)) and, because a
-fixpoint cannot be named cheaply, what the caches are allowed to store
-([From Result to Cache](/docs/design/derivation)).
+alone; its selection is not, because the statements of a core constrain
+each other both ways. Meaning here is the **full reduction** of a join:
+every row kept takes part in a match of the whole core. That decides how
+a query is executed ([Executing a Query](/docs/design/evaluation)) and,
+because such an answer cannot be named cheaply, what the caches are
+allowed to store ([From Result to Cache](/docs/design/derivation)).
 
 Each substatement carries exactly one command, and each command
 belongs to exactly one substatement; per-substatement and per-command
@@ -217,150 +217,191 @@ $$D(c) \;=\; \llbracket P(c) \rrbracket \;=\; \{\, x \in \mathrm{Inst} \;:\; x \
 appears in it. That independence is exactly why it is not the answer,
 and why it is the right place to start looking for one.
 
-## 7. Selections constrain each other {#selections}
+## 7. What a statement selects {#selections}
 
 A query is a forest of *substatements*
 ([terminology](/docs/design/overview/#terminology)), each holding a
-command, a **scope** of child substatements, and a **selection** — the
-instances it currently holds, a set closed per symbol.
+command and a **scope** of child substatements. What a substatement
+selects is narrower than its denotation: the lines between it and its
+neighbours must hold.
 
 ```askl
 func("processRequest") {   /* substatement A: functions named processRequest */
-    "validate"             /* substatement B: symbols named validate, called by A */
+    "validate"             /* substatement B: symbols named validate */
 }
 ```
 
-Nesting is not sequence; it is constraint, and it runs both ways. A
-survives only if it actually calls something B selected, and B survives
-only among symbols called by something A selected. Write \(N_c\) for
-command \(c\)'s selection.
+A keeps the instances of `processRequest` that refer to `validate`, and B
+the instances of `validate` such an instance refers to. Write \(N_c\) for
+command \(c\)'s selection. This section states the law the engine is held
+to, in the form its reference evaluator (`askld/src/reference_answer/`)
+computes it; the user-facing statement of the same law is
+[Instances and the word `symbol`](/docs/syntax/#symbol) and
+[Required and optional statements](/docs/syntax/#required-and-optional-statements).
 
-**What counts as evidence.** Write \(\mathrm{sym}(x)\) for the symbol an
-instance \(x\) belongs to. For a command \(c\) and a neighbour \(n\), the
-**evidence relation** \(\hat{E}_{c,n}\) is a relation *between symbols* —
-a reference edge or a containment edge, whichever the nesting between the
-two asks for, oriented from \(c\)'s side to \(n\)'s. Swapping the roles
-inverts it, \(\hat{E}_{n,c} = \hat{E}_{c,n}^{-1}\), so each of the two
-neighbours reads the same edges in its own direction and there is no
-ambiguity about which way a condition points.
+**A statement stands for instances.** A symbol can have several
+instances: a declaration and a definition, one definition per driver of a
+name the index merges. The conditions in a statement's braces must hold of
+*one thing*, and what a thing is depends on the statement. Write
+\(\mathrm{sym}(x)\) for the symbol of an instance \(x\) and
+\(\mathrm{inst}(s)\) for the visible instances of a symbol \(s\). The
+**thing** of a row \(x\) in statement \(c\) is
 
-**What must be evidenced.** Not every neighbour imposes a condition. The
-**constraining neighbours** of \(c\), written \(\mathrm{Cons}(c)\), are
+$$\tau_c(x) \;=\; \begin{cases} \mathrm{inst}(\mathrm{sym}(x)) & \text{if } c \text{ says } \texttt{symbol}, \text{ or } x \text{ is a container row} \\ \{x\} & \text{otherwise} \end{cases}$$
 
-- its parent, if that parent is required (§9.1);
-- each of its required children;
-- each `use()` provider it names.
+An unmarked statement judges each instance alone, so a declaration and a
+definition are two things. A statement written with the word `symbol`
+stands for the whole symbol, the union of its instances, and each line of
+its braces may be met by a different instance. A container row (instance
+type `Containment`) is one place of a module, a directory or a Go
+package, one per file: a container is one thing by nature, in all its
+places, and `symbol` on it changes nothing.
 
-Optional neighbours (§9.1) are not among them and impose nothing. Every
-constraining neighbour is a condition in its own right, and a row
-survives only when it has evidence with **every** one of them:
+**Lines.** A child \(c\) is related to its parent \(p\) by the
+relationship words \(w\) written on it, all four when none is
+([the default](/docs/syntax/#default-relationship)). Write \(u \sqsupseteq
+v\) when instance \(v\) lies in the depth-first interval of instance \(u\)
+in the same object, as the traversal mode in force reads it
+([Containment §4](/docs/design/containment/#modes)), and
+\(\mathrm{refs}_w(u)\) for the reference rows that belong to \(u\) and pass
+the test of \(w\) (a plain reference belongs to every declaration around
+it; a `declares` or `holds` row only to the one it sits directly in). A
+row \(x\) of the parent and a row \(y\) of the child are **related** when
+some place of the parent's thing holds the child's thing, or refers to the
+child's symbol:
 
-$$N_c \;=\; \Bigl\{\, x \in D(c) \;:\; \forall\, n \in \mathrm{Cons}(c).\;\; \exists\, y \in N_n.\;\; \bigl(\mathrm{sym}(x),\, \mathrm{sym}(y)\bigr) \in \hat{E}_{c,n} \,\Bigr\}$$
+$$x \sim_{p,c} y \;\iff\; \exists\, u \in \tau_p(x).\;\; \bigl(\texttt{has} \in w \,\wedge\, \exists\, v \in \tau_c(y).\; u \sqsupseteq v\bigr) \;\vee\; \bigl(\exists\, r \in \mathrm{refs}_w(u).\; \mathrm{tgt}(r) = \mathrm{sym}(y)\bigr)$$
+
+A containment line reaches the **held instance**: \(\tau_c(y)\) is \(y\)
+itself unless the child says `symbol` or is a container. A reference line
+reaches the **named symbol**, so every instance of it: a reference names
+no instance. And the relation reads \(x\) only through \(\tau_p(x)\): the
+conditions in a statement's braces hold of one of what it stands for.
+
+**The core.** The required statements of one top-level statement (§9) are
+its **core**, joined by the lines \(L\) between them. A row of a core
+statement survives when, for every line of the core at that statement, it
+is related to a surviving row at the other end:
+
+$$N_c \;=\; \Bigl\{\, x \in D(c) \;:\; \forall\, (c, n) \in L.\;\; \exists\, y \in N_n.\;\; x \sim y \,\Bigr\}$$
+
+with \(\sim\) taken parent to child whichever end \(c\) is. The answer is
+the **greatest** solution of this system. The least will not do: every
+condition demands a witness, so the all-empty assignment is a solution of
+any nested query. A core is a tree (a label use inside the statement that
+defines it is refused, so no line closes a cycle), which makes it an
+acyclic join, and its greatest solution is the **full reduction**: every
+row of every core statement takes part in at least one match of the whole
+core. Semi-joins along every line, both ways, until nothing changes,
+compute it.
 
 Sibling children therefore **conjoin**: `func { "a" ; "b" }` keeps the
-functions that call `"a"` *and* `"b"`, and a child that selects nothing
-empties its parent, which is what a false conjunct does. Disjunction is
-written inside a *single* command instead — in `func { "a" or "b" }` the
-one child's name expression is a disjunction (§6). So the
-two spellings are two different operators, and the `;` that conjoins does
-so only inside a scope: between top-level statements `;` separates whole
-answers, which are unioned into the query's result
-([From Result to Cache §2](/docs/design/derivation/#decomposition)),
-imposing nothing on each other.
+functions that refer to `"a"` *and* to `"b"`, and a child that selects
+nothing empties its parent. Disjunction is written inside a *single*
+command: in `func { "a" or "b" }` the one child's name expression is a
+disjunction (§6). The `;` that conjoins does so only inside a scope:
+between top-level statements `;` separates whole answers, which are
+unioned into the query's result
+([From Result to Cache §2](/docs/design/derivation/#decomposition)) and
+impose nothing on each other.
 
-Emptiness is therefore all-or-nothing inside a statement. Every required
-substatement is joined to the others through required substatements (§9.1),
-and each keeps only rows with evidence in all of its constraining
-neighbours, so once one of them is empty, its neighbours empty, and so on
-until every one of them is. The engine reports this once, where it starts: a
-substatement that matched nothing gets its no-match warning, and a
-substatement that had matches but lost them all to a neighbour that had
-matches too gets one note naming both. A neighbour that was already empty
-passes on an emptiness that was already reported, so it raises nothing.
+Emptiness is all or nothing inside a core: once one statement is empty,
+its neighbours lose every witness, and so on until every one is. The
+engine reports it once, where it starts. A statement that matched nothing
+gets its no-match warning; a statement whose matches all failed a line
+gets one note naming the two ends, and, when the engine has checked that
+the query with `symbol` on one end finds results, a second sentence
+naming that end:
 
-Two properties now follow from the formula instead of having to correct
-it. Evidence is **matched per symbol** — only \(\mathrm{sym}(x)\) occurs
-on the left, so if any instance of a symbol is evidenced then every
-instance of it survives, which is what it means for a selection to be
-closed per symbol, and what forces the
-[planner](/docs/design/planning/#refinement) to work at symbol level as
-well. And a `use()` provider's edge is
-**one-way**: the provider appears in its user's \(\mathrm{Cons}\), the
-user never in the provider's, so a query carrying a label is covered by
-the same equation as one that does not — with the constraint flowing in
-one direction only.
+```text
+`"__weak"` matched symbols, but none of them relate to `func("hyperv_cleanup")`. Another instance of the same symbol does: write `func("hyperv_cleanup") symbol`.
+```
 
-**The fixpoint.** Each \(N_c\) is defined through its neighbours'
-\(N_n\), which are defined through theirs. Read the system as one
-equation on whole *assignments*: a point of the lattice
-\(\prod_c \mathcal{P}(D(c))\) — one subset of each denotation, ordered by
-inclusion in every component — is carried by the right-hand side above to
-another point, and monotonically, since enlarging a neighbour's set can
-only add witnesses. A query's answer is the **greatest** fixpoint of that
-map. The least one will not do, because every condition is existential:
-it demands a witness, so with all neighbours empty no row has one and the
-all-empty assignment reproduces itself — a perfectly good fixpoint of any
-nested query, answering it with nothing. Greatest says the intended thing
-instead: keep every row that no constraint actually rules out. Reaching
-it is a descent — start above it and remove what the conditions deny —
-and because the denotations are finite the lattice has finite height, so
-the descent stops.
-[Evaluating the Fixpoint](/docs/design/evaluation) is that descent as an
-algorithm.
+**Optional statements** are not in the core and narrow nothing. Each is
+derived, after its core, from the final rows of its one neighbour toward
+the core: its parent when it hangs below the core, its child when it
+stands above it. For an optional \(o\) with that neighbour \(n\):
 
-\(\mathrm{Cons}(c)\) is settled before any of this begins. Which
-statements are required has a fixpoint of its own (§9.1), computed over the shape of the query alone and
-never over a selection, so the two are stratified rather than mutually
-recursive: which neighbours constrain is decided first, and only then is
-the system above solved.
+$$N_o \;=\; \bigl\{\, y \in D(o) \;:\; \exists\, x \in N_n.\;\; x \sim y \,\bigr\}$$
 
-Between the denotation and the selection sits the object the engine
-actually asks the database for. A **read** evaluates \(P(c)\) together
-with whatever the neighbours can contribute as *conditions* rather than
-as finished results, which is enough to bound it on both sides:
+again parent to child whichever end \(o\) is. An optional statement below
+another optional statement is derived from what that one ended with.
 
-$$N_c \;\subseteq\; \text{read} \;\subseteq\; D(c)$$
+**What a statement keeps.** \(N_c\) decides what matches. What the
+statement *keeps*, \(K_c \subseteq N_c\), is the rows that witness its
+lines. A line **narrows** its parent when both ends are in the core, or
+the parent is an optional statement derived through it; it narrows its
+child when both ends are in the core, or the child is an optional
+statement derived from it. Write \(x \sim^{\circ} y\) for the relation of
+§7 with \(u = x\): \(x\)'s own interval, not every place of its thing.
 
-The left inclusion is what lets the engine begin the descent at the reads
-rather than at the denotations: a narrowing iteration lands on the
-greatest fixpoint only if it starts above it, and every read is above it.
-It holds for a read that ran to completion; a read cut off by the safety
-cap is an arbitrary subset that may have lost members of \(N_c\), so the
-engine flags such a selection as *capped* and keeps it out of the
-iteration until a retry completes
-([Bounded Results](/docs/design/bounded-results)).
-The right one is why a read is worth caching where a selection is not
-([From Result to Cache §5](/docs/design/derivation/#upper-bound)), and
-making it tight is the whole business of
-[Planning from Measured Cardinality](/docs/design/planning).
+- A statement with child lines that narrow it keeps the rows that witness
+  one of them: \(K_c = \{\, x \in N_c : \exists\, \text{narrowing } (c, n).\; \exists\, y \in K_n.\; x \sim^{\circ} y \,\}\).
+  For a row that is its own thing this removes nothing; of a container,
+  or of a statement that says `symbol`, it keeps the instances from which
+  a line starts.
+- A statement with children and no line that narrows it keeps
+  \(N_c\).
+- A statement without children, reached by a line that narrows it, keeps
+  the rows a place of a kept parent thing holds, and the rows of a symbol
+  a reference from such a place names. A symbol of it none of whose rows
+  is kept this way keeps all its rows. Reached by nothing that narrows
+  it, it keeps \(N_c\).
 
-## 8. Dependency kinds {#dependency-kinds}
+Lines are still followed from things: a place that is not kept still
+relates its thing. `mod("amdgpu") { has func("amdgpu_device_init") ; has
+func("amdgpu_driver_load_kms") }` keeps the module, whose two functions
+are defined in different files, and of its 931 places the two files that
+hold them. A node's popup lists every instance of its symbol, paged from
+the [instances endpoint](/docs/api#instances), whatever its statement
+kept.
 
-Before a command can produce useful output, some of its neighbours may
-have to have produced theirs. Each substatement therefore carries a
-list of *dependencies*, of two kinds:
+**Reads bound the selection.** The engine computes \(N_c\) and \(K_c\)
+with reads of the database, each bounded
+([Executing a Query](/docs/design/evaluation),
+[Bounded Results](/docs/design/bounded-results)). A read that comes back
+**whole** returns exactly what it asks for: a statement's own read is
+\(D(c)\), a core's read is the \(K_c\) of each of its statements. A read
+that comes back **cut** returns a subset: every row it keeps is a row of
+the full reduction, rows may be missing, and the statement says "at
+least" in its warning. The reference evaluator holds the engine to both:
+where the engine's answer is whole its rows are the evaluator's, and
+where it is cut every row it draws is one of the evaluator's.
 
-| Kind | Meaning |
-|------|---------|
-| `Necessary` | This dep must have a selection before the substatement can produce any output |
-| `Sufficient` | This dep can provide initial output; additional sufficient deps constrain further |
+## 8. Labels, `forced` and `quiet` {#labels}
 
-**Sufficient** is the common case. A child substatement depends on its parent to derive its initial
-selection (e.g., look up `"validate"` only among symbols called by the selected functions). Any
-one satisfied sufficient dep enables the first output; the rest narrow it.
+A **label** `@a` on a statement \(s\) holds what \(s\) stood for and
+ended with: the thing of each row it kept, whole,
 
-**Necessary** applies when a substatement literally cannot compute without another substatement's result:
+$$H_a \;=\; \bigcup_{x \,\in\, K_s} \tau_s(x)$$
 
-- `use("label")` — waits for the substatement with `label("label")` to resolve. There is nothing
-  to look up until the provider has a selection.
+so a container with all its places, and, when \(s\) says `symbol`, every
+instance of its symbols. A **label use** `#a` is a statement like any
+other. Unmarked, it stands for those instances: its candidates are the
+rows of \(H_a\) that pass its own words. Written `#a symbol`, it stands
+for their symbols: every visible instance of a symbol of \(H_a\) that
+passes its own words. From there the rules of §7 apply unchanged, so
 
-A statement written with `forced` depends on nothing of its parent: it is a child of a fourth
-kind, *drawn*, selected by itself as a top-level statement is, and its line is drawn at assembly
-from every row of the parent to every row of the statement. It takes no part in the dependency
-graph between the two, and none in the core of §8.
+```askl
+@a func("hyperv_cleanup") { "hv_set_msr" } ; #a { "__weak" }         /* the use is empty */
+@a func("hyperv_cleanup") { "hv_set_msr" } ; #a symbol { "__weak" }  /* kept */
+```
 
-The graph these kinds induce, and the order it is walked in, belong to
-[Evaluating the Fixpoint](/docs/design/evaluation).
+on the kernel: the label holds the x86 definition that calls
+`hv_set_msr`, and the `__weak` default is another instance of the same
+symbol. A label is used only by a later top-level statement. A use inside
+the statement that defines it is refused when the query is parsed:
+
+```text
+label `c` is defined in this same statement: a label used inside the statement that defines it is not executable yet; define it in an earlier statement, separated by `;`
+```
+
+A statement written with `forced` is a component of its own: it is
+selected by itself, as a top-level statement is, and its line is drawn to
+its parent without requiring anything of it
+([forced](/docs/syntax/#forced)). A statement written with `quiet` is
+computed like any other and is not drawn, nor are the statements in its
+braces.
 
 ## 9. Required statements and bindness {#required-and-bindness}
 
@@ -379,28 +420,18 @@ composition.
 ### 9.1. Required and optional (command-level, compositional) {#required-and-optional}
 
 **The role answers: does this command's selection constrain its neighbours?**
-An optional substatement is a display echo — it contributes nodes and edges to
-the result graph, but it never *narrows* a neighbour that has already
-resolved, so an empty match cannot eliminate its parent or children.
-A required substatement's selection participates in the composition: a parent
-survives only if it actually relates to something the required child
-selected. It is exactly the required neighbours that appear in §7's
-conjunction.
+A required substatement is in the core, and every line of the core narrows
+both of its ends (§7): a parent survives only if it relates to something the
+required child kept, and the child only if it relates to a surviving parent.
+An optional substatement is a display echo. It is derived after its core from
+the final rows of its neighbour toward the core, contributes nodes and edges
+to the result graph, and never removes a row from that neighbour, so an empty
+match cannot eliminate its parent or its children.
 
-There is one deliberate half-exception, and it runs the other way: an
-optional neighbour may *supply* a selection to a substatement that has none.
-Supplying is not narrowing — it is what carries data through a chain of
-optional intermediaries, as in `{{"a"}}`, where every scope above the leaf is
-optional and only the leaf selects anything. So the rule in full, and the one
-the engine applies on **both** notification edges — parent to child and child
-to parent — is:
-
-> An optional neighbour may seed a substatement that has nothing; it may
-> never narrow one that has already resolved.
-
-The two edges are stated together on purpose. The same optional command means
-the same thing whichever side of the braces it is written on, so
-`X { data }` and `data { X }` both leave `X`
+The neighbour is on whichever side the core is. In `{{"a"}}` the leaf is the
+core, the inner braces are derived from it and the outer braces from the inner
+ones. The same optional command therefore means the same thing whichever side
+of the braces it is written on: `X { data }` and `data { X }` both leave `X`
 standing when the optional half matches nothing.
 
 A substatement **starts something** when a word of it names a start (a name,
@@ -457,9 +488,9 @@ echo that shows *every* caller. Give the outer command a name instead of
 Labels make the graph more than a tree. In
 `func { "a" { @c } ; "b" { #c } }` — an `a` and a `b` that call the same
 callee — the label closes the cycle `func`–`a`–`@c`–`#c`–`b`–`func`, so the
-bare `@c` is required as well as `func`. (The engine does not yet execute a
-label use whose provider is in the same statement; it rejects it as a
-circular dependency. The rule is ready for it.)
+bare `@c` is required as well as `func`. The engine refuses a label use
+inside the statement that defines it (§8), so every core it executes is a
+tree; the rule already covers the cycle.
 
 ### 9.2. Bindness (component-level, outcome) {#bindness}
 
@@ -468,9 +499,9 @@ A **component** is one or more statements connected by label
 references — the unit at which a query is asked whether it wants
 anything. A binding component wants results; a non-binding one is
 structure or directive. `context project("ucx")` is non-binding — it
-configures the query. Every top-level statement is binding: since unit
-L4 a top-level statement that starts from nothing definite is refused,
-`{{}}` included (it used to be silently empty), and the refusal offers the
+configures the query. Every top-level statement is binding: a top-level
+statement that starts from nothing definite is refused, `{{}}` included, and
+the refusal offers the
 statement started from every match, with `some` in front of the
 statements of its braces and without (`func { data }` →
 `all where func { some data }` or `all where func { data }`).
@@ -494,14 +525,13 @@ materialising, which is why it is rejected rather than answered.
 ### 9.3. `all` bridges the two levels {#select-bridges}
 
 `all` (top level only) is the user-visible verb for both properties.
-Inside braces the word that used to be spelled `select` is gone: what it
-made required, `some` makes required, and `some` anchors nothing (it is
-read from its parent's rows).  For `all`:
+Inside braces `some` makes a statement required, and anchors nothing: it is
+read from its neighbours' rows. For `all`:
 
 - at the **component** level it declares the component binding — and since it carries
   an always-true anchor, an `all`-bearing component is always satisfiable
   (`all where …` enumerates everything its filter allows, bounded by the
-  result budget);
+  read cap: [Bounded Results](/docs/design/bounded-results));
 - at its **command** it makes the command required — wanting instances
   *here* means this command's selection participates in the composition,
   so an `all`-carrying command always starts something.
@@ -510,21 +540,21 @@ The roles otherwise keep their defaults, and one invariant links the two
 levels: **an anchored command is never optional**. Every anchor either is a
 constraining selector or carries a name constraint, so an anchored command
 starts something (§9.1) outright. That is what keeps the planner and
-the composition talking about the same query. Wave 0 probes only anchored
-substatements ([Planning §3](/docs/design/planning/#anchors)); refinement
-also resolves statements that start nothing, but only through an
-already-resolved neighbour, and an optional one has constraining content on
-at most one side — so the
-neighbour it resolved through is the only one it could bind, and that one is
-already resolved. Any constraint the planner derives is a constraint §7's
-conjunction imposes too.
+the composition talking about the same query. Only a statement whose own
+words can be read alone is probed
+([Planning §3](/docs/design/planning/#anchors)), and every such statement is
+required; an optional statement is never probed and never read alone, only
+derived from its neighbour's final rows. So no read the planner places
+imposes a condition that §7 does not.
 
 ## Where to read more
 
-- [Evaluating the Fixpoint](/docs/design/evaluation) — how §7's fixpoint
-  is computed, and why the computation stops.
-- [Planning from Measured Cardinality](/docs/design/planning) — anchors,
-  capped probes, and how a read is made tight.
+- [Executing a Query](/docs/design/evaluation) — the reads that compute
+  §7, in the order the engine makes them.
+- [Planning from Measured Cardinality](/docs/design/planning) — probes,
+  the estimator, and where each read ends.
+- [Bounded Results](/docs/design/bounded-results) — what a cut read keeps
+  and says.
 - [Partitioning a Materialisation](/docs/design/shards) — the forest
   \(f_c\) is split across, and the theorems the split satisfies.
 - [Layer Keys and Hashing](/docs/design/layer-keys) — how \(F_c\) and

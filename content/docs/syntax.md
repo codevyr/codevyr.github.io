@@ -145,7 +145,7 @@ context project("linux")
 file("/linux/include/linux/fs.h") { has func("vfs_read") symbol { "rw_verify_area" } }
 /* fs.h, vfs_read and rw_verify_area */
 file("/linux/include/linux/slab.h") { has func symbol { "kfree" } }
-/* the 7 functions slab.h declares whose bodies use kfree, among them kvfree and kfree_sensitive */
+/* the 8 functions slab.h declares whose bodies use kfree, among them kvfree and kfree_sensitive */
 ```
 
 The second query reads a header as an API. Without `symbol` it is empty, and
@@ -2177,18 +2177,21 @@ mod("amdgpu") { func };
 "sysfs_remove_file_from_group"
 ```
 
-the `func` command's hundreds of derived symbols are capped to its own
-100, while the `"sysfs_remove_file_from_group"` command keeps its one
-anchored symbol — a dedicated selector always shows its results, no
+the read of `func` stops at its limit (it [says so](#incompleteness):
+``at least 1001 symbols in `func`: …``), and the answer shows 100 of the
+symbols it kept, while the `"sysfs_remove_file_from_group"` command shows
+every symbol it names — a dedicated selector always shows its results, no
 matter how large a neighbouring command's fan-out is. When any command
-overflows its budget, the response's `truncated` flag is set and the kept
-symbols are chosen deterministically (by file path, offset, and id).
+has more symbols than its budget, the response's `truncated` flag is set,
+and the symbols shown are the first by file path, offset and id among
+those the command kept. When the command's read was cut, which symbols it
+kept, and so which are shown, can differ from one run to the next.
 
 The verbs documented as *budget-bounded* elsewhere on this page —
-`all` and bare enumerations — read no more than a multiple of this
-budget and are then capped to it. `search` is bounded by its own
-per-project `limit=` instead; its matches meet the per-command symbol cap
-only when the response is assembled.
+`all` and bare enumerations — are read to the [read cap](#incompleteness)
+like any statement, and the answer shows this budget of what they kept.
+`search` is bounded by its own per-project `limit=` instead; its matches
+meet the per-command symbol cap only when the response is assembled.
 
 #### Raising the limits: the `limits()` verb {#limits-verb}
 

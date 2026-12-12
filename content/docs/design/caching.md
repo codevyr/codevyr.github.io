@@ -86,7 +86,8 @@ Mutations to the *persistent* corpus are what clears this cache, and
 every one of them does: creating a project, each symbol, object or content
 chunk of an upload, finalising it, deleting a project — a guard on the
 mutation path clears on commit and on rollback alike — plus an explicit
-`/admin/clear-cache`. An epoch counter closes the race
+`POST /admin/local/clear-cache`, served on loopback only, which also purges
+the ephemeral layers. An epoch counter closes the race
 with an in-flight load — a load snapshots the epoch before its database
 read, the clear bumps it, and a put carrying a stale snapshot is rejected
 — so a read issued before the mutation can never land in the cache after
