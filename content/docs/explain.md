@@ -79,7 +79,8 @@ statement the read was for), everything up to ` : ` the attributes, and
   instances. `#…` is the shape of a SQL statement: the first 16 hex digits of
   a hash of its text, the same for every run of that statement.
 - The *type* comes last, after ` : `. In the IR it is the row type
-  (`Set<Instance>`); in the execution it says what a read returned: `whole`
+  (`Set<Instance>`, or `Set<Symbol>` for a statement written with
+  [`symbol`](/docs/syntax/#symbol)); in the execution it says what a read returned: `whole`
   (every row it asked for), `cut` (a limit cut rows out: a lower bound) or
   `runtime` (decided only when read).
 - A line indented five spaces belongs to the line above it: a field of a
@@ -518,12 +519,16 @@ this section from that file whenever it changes.
 |---|---|
 | `bare` | no relationship word was written: the edge read is the bare one |
 | `cached_read` | a read through the result cache |
+| `calls` | the relationship word calls: asks for the references whose token is the callee of a call, a call through a struct field too |
 | `carried` | the words reach the braces below too |
+| `declares` | the relationship word declares: asks for what the invocations of a macro declared |
 | `direct_load` | a read that bypasses the result cache |
 | `ephemeral` | the ephemeral half of a layered read |
 | `fenced` | read apart, as a materialised part of the SQL statement: on an arm, read no further than its budget |
 | `fetch_more` | a page fetched after the first |
+| `has` | the relationship word has: asks for containment, the parent contains the child |
 | `hit` | the result cache answered it |
+| `holds` | the relationship word holds: asks for what a slot holds, the functions stored in a struct field or the implementations of an interface method |
 | `layer_populate` | a statement of a layer's populate transaction |
 | `miss` | the database answered it |
 | `nolimit` | no limit: it returns what it asks for |
@@ -531,8 +536,12 @@ this section from that file whenever it changes.
 | `ordered` | it returned as many rows as its limit, in order |
 | `persistent` | the persistent half of a layered read |
 | `plain` | the plain branch: no layer |
+| `reads` | the relationship word reads, the same as takes as it reads for data and fields: asks for the references whose value is used |
+| `refs` | the relationship word refs: asks for ordinary references, a token of the parent names the child (not what a macro declares or a slot holds) |
+| `takes` | the relationship word takes: asks for the references whose token is used without being called or written, a function's address passed, stored or returned |
 | `top` | at the top level: in no statement's braces |
 | `unordered` | it returned as many rows as its limit, in no order |
+| `writes` | the relationship word writes: asks for the references whose token is assigned or initialised |
 
 ### Modes (`mode`) {#vocabulary-mode}
 
