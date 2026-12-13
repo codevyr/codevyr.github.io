@@ -25,13 +25,13 @@ containment never consults it.
 ## 1. Why ranges are not enough {#why-not-ranges}
 
 The natural encoding is the one the source already has: a symbol spans bytes
-`[start, end)`, and `Y` is inside `X` when `X`'s range contains `Y`'s. That is
-what askl used, and it is wrong in C for two independent reasons.
+`[start, end)`, and `Y` is inside `X` when `X`'s range contains `Y`'s. In C
+that is wrong for two independent reasons.
 
-**A macro expansion cannot contain what it generates.** The indexer used to
-record an expansion clamped to the macro *name* — measured on the deployed
-index, **5,439 of 5,439** sampled expansions had width exactly the name's
-length, so an expansion could never contain anything. Widening it to the whole
+**A macro expansion cannot contain what it generates.** An expansion's range,
+as the indexer reads it, covers the macro *name* only — in a sample of
+**5,439** expansions every one had width exactly the name's length — so an
+expansion could never contain anything. Widening it to the whole
 invocation does not help either: then it contains the *arguments*, and the
 caller wrote those.
 
@@ -40,9 +40,10 @@ not an instance.** A macro is declared once, at its `#define`, and every use is
 one site naming it — which is what a reference is. So there is no expansion
 instance to size and no question of what one contains.
 
-Deleting them removed **37.8% of criu's instances** (54,829 → 34,090) and left
-the reference set byte-for-byte identical, which is what proves the two records
-were saying the same thing. `func { macro }` and `mod("amdgpu") { macro }` keep
+On criu, recording expansions as instances as well takes the instance count
+from 34,090 to 54,829 (**37.8%** of the larger count), and leaving them out
+leaves the reference set byte-for-byte identical, which is what proves the two
+records say the same thing. `func { macro }` and `mod("amdgpu") { macro }` keep
 working through the reference, exactly as `func("main") { "printk" }` does —
 `printk` has no instance in `main` either.
 
@@ -58,8 +59,8 @@ working through the reference, exactly as `func("main") { "printk" }` does —
 
 Three of them are byte-for-byte identical, and one of them —
 `__compiletime_assert_1121`, an internal assertion helper — genuinely lives
-*inside* `event_show`. No comparison of those ranges can say so. The visible
-symptom was `mod("amdgpu") { func }` returning compiler-internal assert
+*inside* `event_show`. No comparison of those ranges can say so, and a tree
+read off them makes `mod("amdgpu") { func }` return compiler-internal assert
 helpers alongside the module's real functions.
 
 Switching to spelling locations does not help; it fails on the opposite axis.
@@ -140,8 +141,8 @@ The alternative, keeping whichever compilation reached the file first, loses by
 arrival order, and it loses *silently* in a specific way: the symbol table is
 project-wide and accumulates across all of them, so the name survives while its
 only instance does not. That is a symbol a query can name and never locate.
-Measured on criu before the fix, reversing the order of 211 translation units
-changed **which 21 symbols were locatable at all**.
+On criu, under that rule, reversing the order of its 211 translation units
+changes **which 21 symbols are locatable at all**.
 
 Three consequences worth stating, all accepted:
 
@@ -153,9 +154,8 @@ Three consequences worth stating, all accepted:
   and its text decides. Keeping the first to arrive would make the tree depend
   on thread timing.
 - **Both arms of an `#ifdef` co-exist**, and nothing records which build each
-  belongs to. The index describes the *text*, not one configuration. This is
-  not a new ambiguity — the symbol table always worked this way — it makes the
-  two halves agree.
+  belongs to. The index describes the *text*, not one configuration. The
+  symbol table works the same way, so the two halves agree.
 - **A name can be two kinds of thing.** criu compiles one file twice, the
   second time with `-Dvdso_fill_symtable=vdso_fill_symtable_compat`, so
   `vdso_fill_symtable` is a function in one compilation and a macro in the
@@ -240,22 +240,22 @@ equality, and never names a container type.
 
 ### Folding is not an axis {#folding}
 
-There used to be a third axis: `folded` and `fold_depth` on every instance and
-reference, counting the generated declarations above it, with the default
-traversal comparing the counts. It answered "which levels are interesting" by
-*position*, and position is the wrong thing to ask.
+A third axis would count, on every instance and reference, the generated
+declarations above it, and let the default traversal compare the counts. That
+answers "which levels are interesting" by *position*, and position is the
+wrong thing to ask.
 
-- **It hid by where a symbol sat.** A generated symbol was left out when it sat
-  inside another generated symbol and listed when it sat directly in a
-  function. On the kernel that listed 455,417 `__compiletime_assert_N`
-  instances and hid 59,880.
-- **It leaked into containment.** For the counts to come out right, a reference
-  typed in a generating macro's arguments could not sit in the declaration the
-  macro generated, so placement skipped folded instances. A function whose
-  *name* merely passed through a macro — `UCS_PROFILE_FUNC(ret, name, …) { body }`
-  — counted as folded, took no references, and every call in its body landed
-  on the file: ucx's `ucp_tag_send_nbx` had 71 references written inside it and
-  none placed in it.
+- **It hides by where a symbol sits.** A generated symbol is left out when it
+  sits inside another generated symbol and listed when it sits directly in a
+  function. On the kernel that lists 455,417 `__compiletime_assert_N`
+  instances and hides 59,880.
+- **It leaks into containment.** For the counts to come out right, a reference
+  typed in a generating macro's arguments cannot sit in the declaration the
+  macro generated, so placement has to skip folded instances. A function whose
+  *name* merely passes through a macro — `UCS_PROFILE_FUNC(ret, name, …) { body }`
+  — counts as folded, takes no references, and every call in its body lands
+  on the file: ucx's `ucp_tag_send_nbx` has 71 references written inside it,
+  and none would be placed in it.
 
 So the two are separate, and neither knows about the other.
 
@@ -388,14 +388,14 @@ Three alternatives were weighed and dropped.
 
 | | what it is | why not |
 |---|---|---|
-| invocation as an *instance* of the macro, containing what it generated | precise per invocation | one symbol with thousands of instances, which is the fan-out that made `mod("amdgpu")` slow; and references would have to be forbidden from sitting in one |
+| invocation as an *instance* of the macro, containing what it generated | precise per invocation | one symbol with thousands of instances, a fan-out every read around it pays (`mod("amdgpu")`); and references would have to be forbidden from sitting in one |
 | derive the edge in the engine from the invocation's span and the declaration's extent | no new rows | paid per invocation at query time, even for an empty answer — 1.8 s to learn that `NULL` declares nothing on Linux — and five read paths to teach |
 | both edges for the partial overlap | keeps `blah_send -> PROFILE_FUNC` | a cycle through every definition a macro names |
 
-*Supplying the name* is tested on the name token, not on the extent. An
-earlier form asked whether the declaration lies wholly inside the invocation,
-and missed 1,012 of the kernel's 1,098 file-level `DEFINE_MUTEX` variables,
-which are written `static DEFINE_MUTEX(x)`.
+*Supplying the name* is tested on the name token, not on the extent. Asking
+whether the declaration lies wholly inside the invocation misses 1,012 of the
+kernel's 1,098 file-level `DEFINE_MUTEX` variables, which are written
+`static DEFINE_MUTEX(x)`.
 
 Two clauses keep the edge to what the invocation is *for*. It must name the
 declaration **directly** — the fields of a struct it named are reached through
@@ -440,7 +440,7 @@ preprocessor generated for itself. It is not needed to reach what a macro
 
 Three consequences worth stating, all accepted:
 
-- `X { Y }` no longer means strictly "direct". In Go, `func { func }` returns
+- `X { Y }` does not mean strictly "direct". In Go, `func { func }` returns
   closures nested at any depth, and a reference inside a local declaration
   counts as the enclosing function's.
 - `nested` is the only reader of `nesting_level`, and the only way to ask for
@@ -513,8 +513,8 @@ the file beside them. That match is still inside everything that contains the
 invocation, so no scoped search loses it; it is attributed to one member of
 the family rather than to none.
 
-Folding plays no part. There used to be an exclusion here, of *folded*
-instances; it made where a match sits depend on what is shown.
+Folding plays no part: leaving *folded* instances out here would make where
+a match sits depend on what is shown.
 
 The row then takes its depth from that container, so it behaves exactly as a
 symbol at that position would.
@@ -567,6 +567,6 @@ against the nearest instance below it.
 A failing object rejects the upload with HTTP 400 naming it
 (`object <local_id>: …`); nothing of that chunk is stored.
 
-An index produced before the containment tree existed has every interval at
+An index whose producer numbers no containment tree has every interval at
 `[0,0)` and fails the first check, so this doubles as the guard against an
 unnumbered project being served as a silently empty graph.

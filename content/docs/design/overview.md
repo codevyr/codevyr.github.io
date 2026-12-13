@@ -306,9 +306,10 @@ obvious; the last for one verb end to end, in SQL and in milliseconds.
 - **[Queries and their Meaning](/docs/design/semantics)** — how a bag of
   verbs folds into one predicate and one populate, what a statement stands
   for, and why a query's answer is the full reduction of its cores.
-- **[Filter Expressions and the Slot Cascade](/docs/design/filter-expressions)**
-  — `or`, `and`, `not` inside one dimension, record merge across
-  dimensions, and the inheritance law they make explicit.
+- **[Filter Expressions](/docs/design/filter-expressions)** — how a
+  statement's words are parsed, classified and compiled: tests, sources
+  and relationship words, one expression per kind, and what a `context`
+  line replaces.
 - **[Executing a Query](/docs/design/evaluation)** — the reads a
   statement makes, in order: materialise, probe, place, the core in one
   read or in stages, the optional statements; and why every row shown is

@@ -71,16 +71,20 @@ entries can never be requested again and age out through the LRU.
 That rule alone would make the persistent corpus pay for the churn: every
 new ephemeral layer in view would miss on reads that are mostly persistent
 rows. So the hot path, `cached_load_partitioned`, runs a read as **two
-branches**: a chain-free *persistent* branch, whose binds name only the
-root layers and which therefore keeps hitting across queries whatever has
-been materialised since, and an *ephemeral* branch over the roots plus the
-query's own chain, guarded by the id sign so it contributes ephemeral rows
-only. The two run concurrently and merge with a row-key dedup; a query
-with an empty chain short-circuits to the persistent branch. Filters whose
-answer depends on the chain as a whole — the containment and outer-parent
-filters, which must see persistent and ephemeral rows together to decide
-who is innermost — are *chain-dependent* and fall back to one combined
-read.
+halves**: a chain-free *persistent* half, every table at the root layers,
+whose binds name only the roots and which therefore keeps hitting across
+queries whatever has been materialised since, and an *ephemeral* half, the
+rows with at least one table on the query's own chain. The ephemeral half
+is a `UNION ALL` of one arm per layered table the read joins: arm \(d\)
+has table \(d\) on the chain, the tables before it at the roots and those
+after it anywhere visible, so the arms are disjoint and each is driven
+from the chain's own rows (`EphVisibility`). The halves run concurrently
+and merge with a row-key dedup; a query with an empty chain issues the
+persistent half alone. Not every read is split: a read that decides a row
+by a row it does not join (the outer-parent bound) and a few others
+(probes, counts, reads through scope subqueries) run as one *combined*
+read over roots and chain, keyed with the chain. `explain` names the three
+kinds `persistent`, `ephemeral` and `plain`.
 
 Mutations to the *persistent* corpus are what clears this cache, and
 every one of them does: creating a project, each symbol, object or content

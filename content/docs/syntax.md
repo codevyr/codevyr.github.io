@@ -549,7 +549,7 @@ Predicate verbs combine with `or`, `and`, `not`, and grouping parentheses
 func or method "foo"                     /* foo, of either type */
 project("a") or project("b") "bar"       /* bar in either project */
 "open" or "close"                        /* one branch: either name */
-func and not g"test_*"                   /* functions except test_* */
+all where func and not g"test_*"         /* functions except test_* */
 "main" and not (g"kl*" and package("k8s.io/klog"))
 ```
 
@@ -787,6 +787,22 @@ or lies between two that do; every other statement is **optional**.
 | `"main" { not "printf" }` | main, with everything it relates to that is not named printf |
 | `"main" { some writes data }` | main only if it writes some data |
 | `quiet @k "printf"; "main" { #k }` | main only if it relates to printf, as with the name |
+
+**An optional statement that finds nothing says so**, in a note at that
+statement, naming the statement it was read from:
+
+```
+func("kfree") { data { } }
+/* `data` found nothing that relates to `func("kfree")` */
+```
+
+The answer is complete: the note only says that the braces added nothing,
+and `kfree` is kept, as an optional statement keeps what it is read from
+whatever it finds. It is said only when
+it is true and nothing else already says why: the statement's read was
+whole (not cut at a limit) and kept no row, the statement it was read from
+has rows, no [hiding](#hiding-notices) emptied it, and no
+[notice about the line between them](#relationship-notices) was said.
 
 A top-level statement, with its children, must start from something
 definite somewhere. `func { package("k8s.io/klog") }` names nothing and is
@@ -1108,6 +1124,10 @@ may or may not list more than the answer does; the query it offers tells:
 Under an `or`, a notice is said of the words it is true of: `calls or refs`
 says nothing about unstated roles, because `refs` lists those references
 anyway.
+
+An optional statement that finds nothing and gets none of these notices
+gets the plain one, `` `X` found nothing that relates to `P` `` (see
+[Required and optional statements](#required-and-optional-statements)).
 
 ### What an index states {#what-an-index-states}
 

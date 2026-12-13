@@ -164,15 +164,16 @@ What is search-specific is which inputs that shard's hash folds, in order:
 - `case_sensitive` as one byte
 - `whole_word` as one byte
 - `limit` as a little-endian 64-bit int
-- the **fused container scope**: `scope:none` when unscoped, else the scope's
-  condition hash and/or its sorted resolved instance ids — a scope-fused scan
-  reads the container's ranges, so the key must name them
-  ([Layer Keys §3](/docs/design/layer-keys/#verb-input-hashes))
 - `CompositeFilter::hash_into(&mut Sha256)` — the surrounding command's whole
   filter tree, hashed recursively
   ([Layer Keys §2](/docs/design/layer-keys/#filter-hash))
+- the **fused container scope**: `scope:none` when unscoped; else
+  `scope-cond:`, then `f` and the scope's condition hash (or `-` when it has
+  none), then the count and the sorted ids of the instances it has resolved
+  to — a scope-fused scan reads the container's ranges, so the key must name
+  them ([Layer Keys §3](/docs/design/layer-keys/#verb-input-hashes))
 
-The last input is what makes the cache filter-aware with no per-filter special
+The filter tree is what makes the cache filter-aware with no per-filter special
 case; the verb's only obligation is to fold the *whole* tree rather than the part
 of it the scan believes it reads. The executor then materialises the layer per
 visible root, salting the hash with the root's identity, so each project's root
@@ -234,21 +235,28 @@ instance whose text holds them — is the containment page's
 
 ## Filter composition and the correctness invariant {#the-correctness-invariant}
 
-That same sharing is a hazard the moment a filter is in scope. When
-`project("X")` is upstream of `search(...)`, the composite filter's
-`objects_expr()` (only `ProjectFilterMixin` implements this today) resolves into
-a small `Vec<i32>` of `visible_project_ids`, bound as `$4`, and the SQL adds one
-clause:
+That same sharing is a hazard the moment a filter is in scope. The populate
+runs once per visible root layer, and every variant's SQL carries one clause
+that keeps the objects of that root's project only:
 
 ```sql
 WHERE ...
-  AND o.project_id = ANY($4)
+  AND o.project_id = ANY($4)   -- $3 in variant 3, which binds no LIKE pattern
 ```
 
-Without it a scoped search of `cs_shared` in project X would emit *both*
-projects' objects, since both reach the same content row through the join. With
-it, only the caller's project's objects survive — the correctness invariant for
-cross-project shared content.
+The bound array is `[project_id]` of the root, or `[]` when the command's
+filter excludes that project. When the composite filter constrains objects
+(`objects_expr()`; only `ProjectFilterMixin` implements it today), one indexed
+`EXISTS` probe over `objects` decides which; with no such filter the root's
+project passes. An empty array returns no row: the uniform empty shard of a
+filtered-out root. The next slot binds the layers the shard scans
+(`o.layer = ANY(…)`): the root's own for a root shard, one ephemeral layer
+for a layer shard.
+
+Without the project clause a search of `cs_shared` scoped to project X would
+emit *both* projects' objects, since both reach the same content row through the
+join. With it, only the caller's project's objects survive — the correctness
+invariant for cross-project shared content.
 
 The test `search_cross_project_shared_content_scopes_to_filter` in
 `askld/src/all_tests.rs` guards it: fixture rows put one `cs_shared`
@@ -260,7 +268,7 @@ node sets.
 Nothing in the code path is `project`-specific. Any future `FilterLeaf`
 implementing `objects_expr()` — a hypothetical `filetype("...")` or `path("...")`
 — gets the same treatment for free, its constraints flowing through
-`CompositeFilter::compose_objects()` into the visible-project-ids resolution.
+`CompositeFilter::compose_objects()` into that per-root probe.
 
 ## Truncation semantics {#truncation-semantics}
 

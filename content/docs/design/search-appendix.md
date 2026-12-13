@@ -83,23 +83,22 @@ hot path breaks down as:
 - Function Scan on `find_substr_byte_ranges` for the ~3 rows that
   survive: ~1.5 ms
 
-The recheck is expensive because pg_trgm is *lossy*: even after escaping
-the underscore wildcards in the LIKE pattern — which by itself dropped
-the candidate count from ~6000 to ~180 rows and the query time from
-~3140 ms to ~880 ms — the remaining ~180 candidates all still need to be
-TOAST-fetched and re-verified.
+The recheck is expensive because pg_trgm is *lossy*: even with the
+underscore wildcards of the LIKE pattern escaped — unescaped, the
+candidate count is ~6000 rather than ~180 rows and the query takes
+~3140 ms rather than ~880 ms — the remaining ~180 candidates all still
+need to be TOAST-fetched and re-verified.
 
 ### Two optimisations that measurably don't help {#non-wins}
 
-- **Switching TOAST compression from pglz to lz4** — expected to save
+- **lz4 instead of pglz for TOAST compression** — expected to save
   ~200 ms of decompression on the hot path. Measured impact: **~0 ms** on
-  hot-run time. Decompression turned out to be a small fraction of the
-  CPU cost; the recheck is dominated by the `ILIKE` scan through ~3 MB of
+  hot-run time. Decompression is a small fraction of the CPU cost; the recheck is dominated by the `ILIKE` scan through ~3 MB of
   decompressed text, not by getting that text decompressed.
 - **A denormalised `content_store.project_ids int[]` GIN with `BitmapAnd`
   against pg_trgm** — expected to give a ~15-25× speedup for
   small-project searches by narrowing the pre-filter to the project's
-  ~1748 content rows. Deferred: the workload is `linux`-dominant, and for
+  ~1748 content rows. Not built: the workload is `linux`-dominant, and for
   `linux`-scoped searches the intersection between the trgm bitmap and
   the project bitmap is essentially the trgm bitmap (linux owns 92k of
   the 94k content rows), so the `BitmapAnd` would buy nothing.

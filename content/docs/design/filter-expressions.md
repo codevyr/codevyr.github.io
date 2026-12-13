@@ -1,408 +1,256 @@
 ---
-title: "Filter Expressions and the Slot Cascade"
-description: "Boolean operators inside one dimension, record merge across dimensions, and CSS-like inheritance into scopes"
+title: "Filter Expressions"
+description: "How the words of a statement are parsed, classified and compiled: tests joined with or, and, not; sources joined with union and filtered with where; relationship words; one expression per kind; and what a context line replaces"
 weight: 107
 ---
 
-> **Changed by one expression per kind (2026-12).** A statement now holds
-> at most one expression of each kind (name, type, project, package,
-> relationship). Two of one kind side by side are refused, with both ways to
-> join them (`"a" "b"` → `"a" or "b"` / `"a" and "b"`; `project("a")
-> project("b")` used to keep `b`); different kinds side by side mean `and`.
-> `or` and `and` across kinds are accepted (`"foo" or func`,
-> `project("a") or package("b")`): an `or` is an anchor only when each part
-> is. A conjunction that can never match (`"a" and "b"`, `func and data`) is
-> refused with the `or` to write. The cascade below now holds only between
-> what is carried into a statement and its own term of a kind. Where this
-> page says otherwise (§3 cross-dimension compounds and `or` versus
-> juxtaposition, §7 builder checks, §8, §9 last paragraph), the
-> [syntax reference](/docs/syntax/#one-expression-per-kind) holds.
+A statement is a handful of words: `"main" or "Run" project("kueue")`,
+`#x where func and not "len"`, `{ calls or holds }`. The
+[syntax reference](/docs/syntax/#one-expression-per-kind) says what a user
+may write and what each refusal prints;
+[Queries and their Meaning](/docs/design/semantics/#assembling-the-command)
+says what the assembled command denotes. This page sits between the two: how
+the engine turns the words into that command — which shapes the grammar
+accepts, how the builder classifies them, what it refuses, and what the
+words compile to.
 
-> **Changed by nothing carries by itself (2026-12).** A word written on a
-> statement acts on that statement only; what holds for a block is written
-> on a [`context` line](/docs/syntax/#context) inside it, and holds for every
-> statement of the block at any depth, not for the owner of the braces. The
-> cascade of §4 now holds between what a `context` line holds for a block and
-> a statement's own term of a kind (for that statement only), and between a
-> nearer line and a farther one; hidings (`hide(E)`) add up along the
-> nesting, and a `not E` is a test of its own statement. Where this page
-> speaks of what flows into a scope (§1, §4, §5, §8), the syntax reference
-> holds.
+## 1. The grammar owns shapes, the builder owns classes {#surface-syntax}
 
-**Status: adopted 2026-08-22 and implemented in the engine that week** —
-the slot cascade, `or`/`and`/`not` with parentheses, the positive
-`package(...)` filter and typed arguments all shipped; the
-[syntax reference](/docs/syntax/#boolean-operators) has the user-facing
-rules. This page fixes the semantics of the boolean operators together
-with the inheritance law they force us to make explicit. It extends
-[Queries and their Meaning](/docs/design/semantics) — in particular the
-per-tag override/accumulate fold of
-[§2](/docs/design/semantics/#assembling-the-command) — from a table of
-per-verb behaviours into one general law.
+The grammar (`askld/src/askl.pest`) knows no verb by name. A word is an
+identifier with an optional argument list, a string (`"x"`, `g"x*"`), a
+label (`@x`) or label use (`#x`), or one of the few words whose parentheses
+are not an argument list (`hide( … )`, `unhide( … )`, `any(type)`,
+`forced( … )`). Words join into a `compound_filter`:
 
-## 1. The problem {#the-problem}
+```pest
+or_kw    = @{ "or"    ~ !XID_CONTINUE }
+and_kw   = @{ "and"   ~ !XID_CONTINUE }
+not_kw   = @{ "not"   ~ !XID_CONTINUE }
+union_kw = @{ "union" ~ !XID_CONTINUE }
+where_kw = @{ "where" ~ !XID_CONTINUE }
+group           = { "(" ~ nl ~ nest_in ~ compound_expr ~ (nl ~ where_kw ~ (nl ~ compound_filter)*)? ~ nl ~ nest_out ~ ")" }
+compound_filter = { not_kw* ~ comp_atom ~ ((or_kw | and_kw | union_kw) ~ nl ~ not_kw* ~ comp_atom)* }
+statement_term  = _{ where_kw | compound_filter }
+```
 
-Before this design the language had conjunction by juxtaposition (filters
-in one statement), disjunction only between juxtaposed selectors, and
-negation only as `ignore(...)`. Three things were inexpressible or awkward:
+The keywords are guarded so that an identifier such as `order` does not
+split. One grammar rule serves `or`, `and` and `union` alike: which words may
+be operands of which is the builder's question, so every misuse reaches code
+that can answer it with a span and the form to write instead of pest's list
+of expected tokens.
 
-- *disjunction over filters*: "bar in project a **or** project b",
-  "foo that is a func **or** a method";
-- *general negation*: "everything except the test project";
-- *a stated inheritance rule*: `func "foo" { "bar" }` makes `bar` a
-  func, `func { method "bar" }` makes `bar` a method — behaviour that
-  existed in the implementation as per-verb special cases
-  (`DeriveMethod`, per-tag override) but was documented nowhere as a
-  single law.
+Precedence is not layered into grammar rules. The builder hands the flat
+sequence to a Pratt parser: `not` binds tighter than `and`, `and` tighter
+than `or`, and, in an expression that holds a source, `union` loosest of all
+(`verb/compound.rs`, `verb/source.rs`). Whitespace is no operator, so
+operators bind tighter than it: in `func or method "foo"` the `or` forms
+first, and `"foo"` is a term beside it.
 
-Adding operators naively reopens every one of these as a question:
-what does `not has` mean, what does an inherited `or`-group do when
-the child constrains the same thing, what may appear inside
-parentheses at all. The answers below are chosen so that each is a
-one-sentence rule a reader can apply without simulating the engine.
+Three details of the surface follow from the grammar:
 
-## 2. A statement is a record of aspects {#aspect-record}
+- A trailing operator continues a statement onto the next line; a newline
+  before an operator ends it. Newlines are free inside parentheses.
+- A `(` right after a word is its argument list, spaces included:
+  `func ("foo")` is `func("foo")`, not `func` and a group.
+- Groups and braces count their nesting, and a query nested more than 64
+  deep is refused by the grammar itself (`nesting_too_deep`), before any
+  recursive pass over the tree could overflow a stack. A run of `not` is no
+  nesting, so `not not` is refused separately before the expression is
+  built.
 
-[Semantics §2](/docs/design/semantics/#assembling-the-command) already
-observes that a verb can carry several aspects at once. This design
-promotes that observation to the organising principle: **a statement
-is a record with one field per aspect, and juxtaposition is record
-merge**, not conjunction. The aspects:
+## 2. Three families of terms {#aspect-record}
 
-| Aspect | Verbs | Merge law | Inheritance |
-|---|---|---|---|
-| **predicate** | filters and anchors | this page | this page |
-| **relationship** | `has`, `refs`, `declares`, `holds`, `calls`, `writes`, `takes` | one expression per statement | a [`context` line](/docs/syntax/#context) |
-| **traversal mode** | `unnest`, `nested` | override | a `context` line |
-| **bindings** | `@x`, `#x`, `label` | accumulate | none |
-| **execution environment** | `context`, `layer`, ephemeral verbs | own rules | own rules |
+Each term of a statement is one of three things, and the builder keeps them
+apart.
 
-The predicate is the only truth-valued aspect, and **`and` and `not`
-exist only inside it**. The relationship aspect has an algebra of its own
-and a smaller one: its words join with `or`, the union of the edges they
-select, and with nothing else
-([Joining relationship words](/docs/syntax/#relationship-or)). The two never
-mix in one expression: `func or has` is a *type* error, not a syntax
-restriction — the same clause/expression distinction SQL draws between
-`WHERE` (boolean-composable) and `ORDER BY` (not), rendered on askl's
-flat surface. The cautionary precedent is find(1), which has the same
-flat surface of juxtaposed primaries — options, tests, actions — and
-chose to let *actions* participate in its `-o`/`-a` expressions as
-side-effecting always-true primaries. The result is the classic
-`find . -name '*.c' -o -name '*.h' -print` trap (prints only the `.h`
-files). askl keeps non-predicate verbs out of the algebra entirely.
+**Tests** are true or false of one candidate: a name or glob, a type word
+(`func`, or `func("x")`, which is a type and a name together), `project(…)`,
+`package(…)`, and expressions of them under `and`, `or`, `not` and
+parentheses. A test expression is built into a `PredicateExpr` tree and
+wrapped in one verb, `CompoundVerb`.
 
-A verb may carry more than one aspect — `label` binds, `context` sets
-the environment — and inside a compound expression only the predicate
-contribution of a verb is read; its other aspects are suppressed. Type
-selectors have no relationship aspect at all: `file or dir { ... }`
-leaves the scope on the default, either edge kind, exactly as
-`file { ... }` does — write `has` explicitly if containment alone is
-meant. The alternative ("apply a side effect when all disjuncts agree")
-is exactly the kind of condition a reader cannot check locally, and is
-rejected.
+**Sources** are sets fixed before any candidate is looked at: a label use
+(`#x`, `use("x")`), `search(…)`, `loc(…)`, `layer { }` and `all`
+(`Verb::is_source`). A term that holds a source, `union` or `where` goes to
+its own builder (`verb/source.rs`), which classifies every sub-expression as
+source, filtered source or test, and refuses the mixtures: `union` takes
+sources, `and`/`or`/`not` take tests, `where` follows a source, and where
+`union` meets `where` parentheses are required. Each refusal prints the
+rewrite, which the [syntax reference](/docs/syntax/#sources) tabulates.
 
-## 3. The predicate record: dimensions and slots {#dimensions-and-slots}
+A test after `where` filters its source and adds nothing of its own. A name
+there would otherwise be a branch of the statement (`#x where "a"` would be
+x *and* every `a`), so the builder wraps such a test in `WhereTest`, which
+offers only its predicate, as a filter.
 
-The command predicate keeps its shape from
-[semantics §6](/docs/design/semantics/#denotation):
+**Relationship words** (`has`, `refs`, `declares`, `holds`, `calls`,
+`writes`, `takes`, `reads`) say how a statement is reached from its parent.
+An expression of them never becomes a `CompoundVerb`: it is folded at once
+into one `Relationship`, the union of the words' edges, and consumed as a
+single word would be. Only `or` folds. `and` and `not` are refused as not
+supported yet: read on a parent–child pair as a whole ("it both calls and
+writes it") they mean something no single row test can decide. A test and a
+relationship word in one expression are refused with both readings spelled
+out (`func or calls` → `calls func`, or the two statements `func; calls`).
+
+Inside a test expression a word contributes only its predicate. The gate is
+per verb, `Verb::compound_admission`: names, globs, type words, `project`
+and `package` are admitted; `hide`, `unhide`, `any(kind)`, labels, `some`,
+`forced`, `symbol`, `quiet`, `context`, `nested` and `unnest` are refused,
+each with a message that says where to write it. Expressions are refused inside a `layer { }`
+block outright, since the words there act while they are being built.
+
+## 3. One expression per kind {#dimensions-and-slots}
+
+A test has one or more **kinds**: name, type, project, package; a
+relationship expression has the kind relationship (`verb/kind.rs`). An
+expression takes every kind of its atoms, positive or negated:
+`"main" and not "len"` is one name expression, `"main" or func` is of the
+name and the type kind at once.
+
+Once a statement's terms are read, and before its braces are built, the
+statement builder checks that no two terms share a kind
+(`two_of_a_kind`). Two of one kind side by side are refused, and the
+message joins them both ways, with `and` and with `or`. Terms of different
+kinds conjoin in any order. Sources, hiding words and statement words have
+no kind and are outside this rule.
+
+The builder also refuses a conjunction that can never match, wherever it
+stands in the expression (`never_matches`). It is decided on the compiled
+predicate, not on the text: each leaf says which columns of a symbol row it
+fixes (one leaf name, one type set, one project, a package prefix), the
+expression is expanded into a disjunction of conjunctions of those facts,
+and the conjunction is refused when every way through it fixes one column
+twice, incompatibly. A `not` fixes nothing, so `"a" and not "a"` is not
+refused. Packages exclude each other only when neither lies under the
+other. The expansion stops at 64 conjunctions; past that nothing is said.
+
+**What anchors.** A term *names a start* when it can drive a read on its
+own. A name, a glob and a typed name do; a bare type word, `project` and
+`package` do not. For an expression (`first_positive_anchor_kind`): a
+conjunction names a start when one of its parts does, a disjunction only
+when every part does, and nothing under `not` does. So
+`"main" and not g"*Test*"` names a start and `"main" or func` does not;
+`func and not g"test_*"` alone at the top level is refused for starting
+from nothing, with `all where …` offered.
+
+## 4. What the words compile to {#implementation-notes}
+
+A `PredicateExpr` compiles one-to-one onto the index's filter tree,
+`CompositeFilter` (`And`, `Or`, `Not`, `Leaf`): each atom through its own
+leaf filter, each operator through the matching constructor. The statement
+then folds its terms once (`statement/predicate.rs`) into
 
 $$P(c) \;=\; F_c \,\wedge\, (b_1 \vee \dots \vee b_r)$$
 
-What changes is the structure of \(F_c\). It is a **record from
-dimensions to slots**, where a dimension is a verb tag — symbol type,
-project, name exclusion, filter kind — and a slot's value is a boolean
-expression **over that one dimension only**:
+where \(F_c\) conjoins the filter terms — those its block holds, then its
+hidden set, then its own — and the \(b_i\) are its branches
+([semantics §6](/docs/design/semantics/#denotation)). A test expression
+that names a start is one branch; one that does not is a filter term. An
+`or` of names is therefore one branch with one no-match probe:
+`"mian" or "Rnu"` gets the single warning
+`` `"mian" or "Rnu"` matched no symbols ``.
+
+In the filter tree a term that compiles to nothing means *no constraint*:
+an `And` drops it and an `Or` widens to it, and under a `Not` it would mean
+nothing at all. So every atom admitted into an expression must compile to a
+concrete filter (the admission gate of §2), and `Not` and `Or` never meet
+the unconstrained case inside one.
+
+## 5. What a `context` line replaces {#slot-cascade}
+
+Nothing carries by itself: a word written on a statement acts on that
+statement only, and what holds for a block is written on a
+[`context` line](/docs/syntax/#context) of it. Each statement starts from
+what its block holds — the `context` lines of the block it is written in
+and of every block around it — and adds its own terms
+(`ParserContext::derive`, `Command::extend`).
+
+The law between the two:
+
+> A nearer `context` line, or the statement's own term, replaces a farther
+> one of the same dimension; terms of other dimensions conjoin; hidings add
+> up.
+
+The dimensions that replace are type, project and package
+(`verb/mod.rs::Dimension`). A filter term holds its dimension; a named type
+selector (`data("x")`), or an expression that names a start, holds none but
+still *writes* the type, and what it writes replaces a type its block
+holds. So under `context func`, the statement `data or macro` lists data
+and macros, exactly as without the line. The relationship and the nesting
+mode replace the same way. A statement's own word replaces for that
+statement only: the statements in its braces start from the block's
+setting again.
+
+Within one block, position decides nothing, so two `context` lines that set
+one kind are refused (`ParserContext::admit`); for two tests the message
+offers the `or` that joins them on one line. `any(type)`, `any(project)`,
+`any(package)` and `any(relationship)` are settings that constrain nothing:
+written on a statement or a line, they replace the setting of their kind
+the way any other setting does.
+
+Replacement is keyed on the dimension, syntactically, never on whether the
+two would conjoin to something empty. A statement can therefore leave its
+block's project: under `context project("a")`, a statement that writes
+`project("b")` selects in `b`.
+
+## 6. `not` and `hide` {#not-and-ignore}
+
+`not E` is a test of the one statement it is written on, beside its other
+tests. A `context` line takes no `not`: the builder refuses it and offers
+`hide(E)`, which is what leaves something out of every statement of a block.
+
+`hide` and `unhide` are no tests. They have no kind, go to a separate
+aspect of the command, and add up along the nesting in a fixed order — the
+blocks farther out first, then a block's lines as written, then the
+statement's own words — the last word that covers a symbol deciding
+(`statement/hidden.rs`). The resulting hidden set enters \(F_c\) as filter
+terms, so every read, probe and scope leaves the hidden rows out before
+anything is selected. The user-facing rules and the notices are in the
+syntax reference under [hide](/docs/syntax/#hide).
+
+Negation is closed-world, per term, against everything indexed: `not func`
+holds of data, macros, files, directories — every symbol whose type is not
+a function.
+
+## 7. Worked examples {#worked-examples}
+
+Each line is checked against the dev server; the comment says what the
+builder makes of it.
 
 ```text
-func or method                  // type slot
-project("a") or project("b")    // project slot
-g"foo*" and not g"*_test"       // name-filter slot
-not (func or method)            // type slot, negated group
+"main" or "Run"                        // one name expression, one branch
+"main" and not g"*Test*"               // one name expression; names a start
+func and not g"test_*"                 // names no start: refused at top level, `all where …` offered
+"open" "close"                         // two name expressions: refused, `and` and `or` offered
+"a" and "b"                            // never matches: refused, `"a" or "b"` offered
+#x func                                // a test beside a source: refused, `#x where func` offered
+"main" { calls or holds }              // one relationship, the union of two
+"main" { func and calls }              // refused: `calls func`, side by side
+"main" { func or calls }               // refused: `calls func`, or `func; calls`
+"main" { context func; data or macro } // the expression writes the type: data and macros
+"main" { context project("linux"); project("kueue") func }
+                                       // the statement's project replaces the line's: kueue
 ```
 
-A slot is to \(F_c\) what a property value is to a CSS rule: internally
-structured, externally atomic. Across slots the only combinator is
-juxtaposition — AND by the record law — so \(F_c\) is a record, never a
-formula.
+## 8. Why this shape {#state-of-the-art}
 
-**Cross-dimension compounds.** *(Accepted since one expression per kind;
-the paragraph records the August design.)* An expression that mixes
-dimensions and contains no anchor — `(project("a") and func) or
-(project("b") and method)` — was a builder error: *cross-dimension
-filter; use juxtaposition, or split into siblings*. Per-project type scoping is
-written as siblings:
+Systems that face nested scopes, typed filters and conflicts on one key
+fall into a few families: refinement only (XPath steps, jq, Kusto
+pipelines), whole-key replacement with the nearest setting winning (CSS,
+editorconfig, `RUST_LOG` targets), ordered rules (gitignore, iptables), and
+full logic (CodeQL, Datalog). askl's `context` lines are the second family:
+a key is replaced whole, the nearest setting wins, and nothing is merged
+cleverly. Configuration systems that grew per-key merge rules (array
+concatenation here, deep merge there) are a standing complaint, and
+gitignore's re-include rules are the warning against making exclusion
+clever; askl's hidings only add up, with `unhide` as an explicit, ordered
+word.
 
-```text
-project("a") func { ... };
-project("b") method { ... }
-```
-
-This restriction is what keeps the inheritance law below one sentence
-long: the case that would need a clever merge rule is unrepresentable.
-Cross-dimension compounds that *do* contain anchors — `(func and
-"foo") or (method and "bar")` — are legal, because they are branches
-\(b_i\), and branches never inherit, so the inheritance law never
-meets them.
-
-**Anchor rule.** An expression is anchor-capable iff it contains an
-anchor-capable atom **not under `not`**. Bare type selectors are dual
-(anchor-capable filters), so `func and not g"test_*"` is a valid
-anchored statement: all functions except those matching `test_*`. A
-negation alone anchors nothing.
-
-**`or` versus juxtaposition between anchors.** *(Two names side by side
-are refused since one expression per kind; `or` is the one spelling.)*
-Both disjoined, but they were observably different, and deliberately so: an all-anchor
-`or`-group forms **one** branch with one no-match probe for the whole
-disjunction, while juxtaposed anchors remain separate branches with
-per-branch probes. `"a" or "b"` says *either is fine, don't warn me*;
-`"a" "b"` says *each of these should exist*.
-
-**Two shapes are rejected rather than read charitably.** *(The first is
-accepted since one expression per kind: `"foo" or func` is a filter, an
-anchor only when each part is.)* An `or` whose operands are not all
-anchors or all filters — `"foo" or func` — was refused with a span, as
-having no reading as one branch or one slot. So is `not not x`: double
-negation is removed, not evaluated.
-
-## 4. Inheritance: the slot cascade {#slot-cascade}
-
-The law, in one sentence:
-
-> A child statement that mentions dimension D replaces the inherited
-> D-slot wholesale; dimensions it does not mention flow through;
-> exclusions accumulate.
-
-- `func "foo" { "bar" }` — the child does not mention the type
-  dimension; `func` flows through; `bar` is a func.
-- `func { method "bar" }` — the child mentions the type dimension;
-  `method` replaces `func` wholesale; `bar` is a method. Silently: the
-  replacement is the *intended common idiom*, not an anomaly to warn
-  about.
-- `project("a") or project("b") { "bar" }` — the group is one project
-  slot and inherits as a unit; `bar` is in either project.
-- `project("a") { not project("test") ... }` — negations
-  (**exclusions**) do not replace, they *accumulate*: the child means
-  \(a \wedge \neg test\). Negations narrow; this matches today's
-  `ignore`, and gitignore's `!`-re-include rules are the standing
-  warning against making negation cleverer than that.
-
-Which slots flow down at all remains the per-verb `DeriveMethod`
-policy: `project` always, bare type selectors by default,
-`filter(...)` by opt-in, anchors never — anchors are *this
-statement's* entry points, not context. A compound slot value inherits
-iff all its atoms do.
-
-This cascade is not new behaviour. It is exactly what the `VerbTag`
-override already implements — `project("a") project("b")` keeps `b`, a
-child's type verb removes the inherited one — codified as the single
-law and extended over slot *expressions* rather than single verbs.
-
-Two consequences worth stating plainly. First, replacement means a
-child can *escape* its parent's scope: `project("a") { project("b")
-... }` selects in `b`, not in \(a \cap b\) and not nothing. That is
-the CSS reading of override and the existing askl reading; narrowing
-is written by narrowing the slot's own value. Second, because
-inheritable filters are single-dimension by construction, the
-distributive product of an inherited disjunction against the child's
-filters — \((I_1 + I_2)(C_1 + C_2) = \sum_i\sum_j I_i C_j\) — holds with
-no same-dimension conflicts possible: surviving inherited slots and
-child slots never share a dimension. The DNF form is a proof device
-only; the engine compiles expression trees directly (below) and never
-materialises a normal form.
-
-## 5. Dimension resets fall out of the cascade {#dimension-resets}
-
-`any(type)` cancels the type a [`context` line](/docs/syntax/#context)
-holds, for the statement it is written on (and `any(project)`,
-`any(package)`, `any(relationship)` the other kinds); `any("foo")` selects
-a name across all types. (A bare `any`, which wrote an unconstrained value
-into the type slot, was removed with `filter`.) **Replacement does the
-cancelling** — a held `func` is undone by an ordinary write of the kind,
-not by a bespoke operator.
-
-The pattern generalises per dimension: any filter family may expose
-its unconstrained member — a future argument-less `project()` would
-unconstrain the project slot the same way. This is CSS per-property
-`unset`, spelled as an ordinary value.
-
-Inside compound expressions, `any(type)` is rejected: it cancels a
-setting and compiles to *no constraint*, which the expression compiler
-must never meet under `not` or `or`.
-
-Two things the cascade deliberately cannot express: cancelling an
-accumulated exclusion (`not ...` only accumulates), and a whole-record
-"start fresh" (CSS `all: unset`). Both remain future work; if either
-becomes pressing, a dedicated reset verb is the answer. (The
-never-implemented `scope(isolated=)` stub that once held that place has
-been removed.)
-
-## 6. `not` everywhere; `hide` for a block {#not-and-ignore}
-
-`not` applies to any predicate atom or parenthesised predicate group:
-
-- `not "foo"` excludes the symbols whose leaf is `foo`;
-- `not (g"mlx5_*" and package("drivers/net"))` excludes the `mlx5_*`
-  symbols of one package — which is what promoted the package test to a
-  first-class positive filter, `package(...)`, a uniformity win on its own.
-
-`not E` is a test of the one statement it is written on. What a block
-leaves out is [`hide(E)`](/docs/syntax/#hide) on a `context` line of it
-(and on a statement, `hide(E)` covers that statement alone); a hidden name
-is what the name selects, its leaf: `"foo.bar" hide("foo")` keeps
-`foo.bar`. A hiding applies before a statement
-selects anything, and [`unhide`](/docs/syntax/#unhide) shows part of it
-again for a statement or a block.
-
-**Closed-world honesty.** Negation is evaluated per dimension against
-everything indexed: `not func` matches methods — and macros, files,
-directories, every symbol whose type is not func. `not project("a")`
-includes symbols belonging to no project at all. The reference
-documentation states this in one explicit paragraph rather than
-leaving it to be discovered.
-
-**No `!`.** The only negation-shaped token in the language is
-negation: `not "foo"` excludes the name. Drawing a line the index lacks
-is the statement word `forced` (`"p" { forced "foo" }`), which is no
-part of an expression.
-
-## 7. Surface syntax {#surface-syntax}
-
-The grammar owns **shapes**; the builder owns **classes**. Verb names
-stay ordinary identifiers resolved by the dispatch table — no per-verb
-keywords in the grammar — mirroring the typed-string precedent: the
-grammar admits, the parser types, and errors still surface during
-parsing with proper spans ("`func` is a type, `calls` a relationship:
-write them side by side: `calls func`").
-
-```pest
-// or/and/not reserved; guards so idents like `order` don't split.
-or_kw  = @{ "or"  ~ !XID_CONTINUE }
-and_kw = @{ "and" ~ !XID_CONTINUE }
-not_kw = @{ "not" ~ !XID_CONTINUE }
-group           = { "(" ~ nl ~ compound_expr ~ nl ~ ")" }   // newlines allowed inside
-comp_atom       = _{ group | verb }                          // verb = today's rule
-compound_expr   = _{ not_kw* ~ comp_atom ~ (nl ~ (or_kw | and_kw) ~ nl ~ not_kw* ~ comp_atom)* }
-compound_filter = { not_kw* ~ comp_atom ~ ((or_kw | and_kw) ~ nl ~ not_kw* ~ comp_atom)* }
-statement       = { (compound_filter* ~ scope) | compound_filter+ | scope }
-```
-
-Outside parentheses a *trailing* operator continues the statement onto
-the next line, while a newline before an operator terminates it — a line
-may not begin with `or`/`and`, and the builder says so with a span rather
-than letting the remainder parse as a fragment.
-
-Precedence `not` > `and` > `or` lives in a Pratt-parser table on the
-flat rule, not in layered grammar rules (which parse the same language
-through deep single-child trees; a PEG alternation
-`or_expr | and_expr | not_expr` is dead code outright, since ordered
-choice makes the first alternative subsume the rest).
-
-**Reading rule: operators bind tighter than whitespace.** This inverts
-find(1) and regex intuition, where implicit conjunction binds tighter
-than the disjunction operator — but it is forced, because juxtaposition
-is record merge, not an operator, so it cannot have a binding strength
-inside expressions. The inversion is benign: outcomes coincide with
-either reading. `"a" or "b" "c"` is \(a \vee b \vee c\) whichever way
-it is grouped (anchors disjoin), and `func or method project("x")` is
-\((func \vee method) \wedge x\) under both intuitions.
-
-**Whitespace footgun.** The grammar's implicit whitespace makes
-`func ("foo")` an argument list today, and inside expressions the
-argument reading stays greedy: `method or func ("foo")` parses as
-\(method \vee func(\text{"foo"})\), not
-\((method \vee func) \wedge \text{"foo"}\). Kept greedy for
-compatibility; documented; a lint on spaced argument parentheses is a
-possible later nicety.
-
-A `compound_filter` that is a single verb with no operators is exactly
-today's verb, of any class — nothing about existing programs changes.
-Compound expressions admit predicate atoms only, and two builder
-checks apply on top of classification: an anchor-free compound must be
-single-dimension (§3), and every atom in a compound must compile to a
-concrete filter (§9).
-
-## 8. Worked examples {#worked-examples}
-
-```text
-func or method { "foo" }              // foo, of either type, inherited into the scope
-project("a") or project("b") { "bar" }// bar in either project
-project("a") "foo" { "bar" }          // bar still in project a (anchors never inherit)
-func "foo" { "bar" }                  // bar is a func (type slot flows through)
-func { method "bar" }                 // bar is a method (child slot replaces, silently)
-project("a") { not project("test") }  // a AND NOT test (exclusions accumulate)
-func and not g"test_*"                // anchored: all functions except test_*
-(func and "foo") or (method and "bar")// one anchor branch; never inherits
-(project("a") and func) or (project("b") and method)
-                                      // was a builder error (anchor-free cross-
-                                      // dimension filter); accepted since one
-                                      // expression per kind
-context func; "x" { any(type) "bar" } // bar of any type (the held type cancelled)
-```
-
-## 9. What the state of the art says {#state-of-the-art}
-
-Systems that face *hierarchical scope + typed filters + conflict on
-the same key* cluster into four families:
-
-| Family | Examples | Verdict for askl |
-|---|---|---|
-| refinement-only | XPath steps, jq, Kusto pipelines | pure conjunction; cannot express the `func { method }` idiom |
-| **slot cascade** | CSS, editorconfig, `RUST_LOG` targets, tsconfig `extends` | whole-key replacement, most-specific wins — simple and massively adopted |
-| ordered rules | gitignore, iptables | powerful, notoriously unpredictable at scale |
-| full logic | CodeQL, Datalog, Semgrep | maximally expressive, the opposite of concise |
-
-askl takes the slot cascade; editorconfig — sections scoped by glob,
-properties inherited from outer sections, overridden whole-property by
-inner ones — is nearly isomorphic to askl scoping and confuses nobody.
-
-The negative results shaped the design as much as the positive ones.
-tsconfig and pre-flat ESLint grew per-key special merge rules (array
-concat here, deep merge there), and that unpredictability is a chronic
-complaint — ESLint's flat-config rewrite abandoned cascade merging
-outright; this is why a literal-substitution merge law considered for
-compound slots was dropped in favour of making cross-dimension filters
-unrepresentable. gitignore's `!`-re-include semantics are why
-exclusions only accumulate. find(1)'s actions-in-expressions are why
-non-predicate verbs stay out of the algebra. And no surveyed system
-resolves conflicts by satisfiability analysis ("these two can never
-both hold, so drop one") — conflict resolution is everywhere keyed
-*syntactically*, which is what makes it predictable, so askl's cascade
-keys on the dimension, never on whether a conjunction happens to be
-empty.
-
-## 10. Implementation notes {#implementation-notes}
-
-The IR already speaks boolean: `CompositeFilter` carries And/Or/Not
-nodes, and the operators compile one-to-one onto its constructors.
-Composition centralises into two functions — an expression compiler
-(atom → the verb's own leaf filter; And/Or/Not → the corresponding
-node) and the record compiler
-\(\bigwedge(\text{slots sorted by tag}, \text{exclusions})\), with
-branches fused on top exactly as
-[today's fuse path](/docs/design/semantics/#denotation)
-already ORs selector predicates. Verbs keep compiling their own
-leaves; what they lose is the pairwise merge protocol — replacement
-lives in the slot record, so verbs stop knowing about each other.
-Sorted slot iteration keeps the
-[filter hash](/docs/design/layer-keys/#filter-hash) deterministic.
-
-Two invariants make the compilation total:
-
-- **No `false`, by construction.** In the IR, an absent filter means
-  *no constraint*, disjunction widens to it, and negation of it is
-  itself — there is no representation of *matches nothing*. Sound
-  only because no exclusion ever negates an absent filter. Under
-  general `not`, the rule is: every atom admitted into a compound
-  expression must compile to a concrete filter (checked at
-  classification), so `Not` and `Or` never meet the absent case inside
-  an expression; a top-level slot compiling to nothing keeps its
-  "unconstrained" meaning and is dropped by the conjunction.
-- **Fusable atoms only.** Anchors whose emission is not exactly *one
-  query over the fused predicate* — `search(...)` with its limits and
-  side effects, `loc(...)` — cannot appear inside compound
-  expressions: `search("x") or "foo"` has no single-query semantics.
-  The existing per-selector fusability contract becomes the admission
-  test, lifted to branch level: a branch is fusable iff all its anchor
-  atoms are.
+The three families of terms are kept apart for the reason SQL keeps
+`WHERE` apart from `ORDER BY`. find(1) let actions such as `-print` take
+part in its `-o`/`-a` expressions as always-true primaries, and
+`find . -name '*.c' -o -name '*.h' -print` prints only the `.h` files. In
+askl a word that is not a test cannot stand in a test expression, and every
+attempt to put it there is refused with the spelling that says what was
+meant.

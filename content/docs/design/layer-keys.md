@@ -207,27 +207,40 @@ each kind of node names is settled by
 \(S_c\) hanging off the previous statement's spine tip. Their byte
 layouts are
 
-$$\kappa_{\mathrm{root}} \;=\; \mathcal{H}\bigl(\, \mathrm{dom}_{\mathrm{root}} \,\Vert\, h(R) \,\Vert\, H(c) \,\bigr)$$
-$$\kappa\bigl(\mathrm{Sh}_c(\ell)\bigr) \;=\; \mathcal{H}\bigl(\, \mathrm{dom}_{\mathrm{layer}} \,\Vert\, \mathrm{id}(\ell) \,\Vert\, \kappa_{\mathrm{root}} \,\bigr)$$
-$$\kappa\bigl(S_c\bigr) \;=\; \mathcal{H}\bigl(\, \mathrm{dom}_{\mathrm{sel}} \,\Vert\, \mathrm{id}(\mathrm{parent}) \,\Vert\, \kappa_{\mathrm{root}} \,\Vert\, \mathrm{extra} \,\bigr)$$
+$$\kappa_{\mathrm{root}} \;=\; \mathcal{H}\bigl(\, \mathrm{dom}_{\mathrm{root}} \,\Vert\, \sigma \,\Vert\, h(R) \,\Vert\, H(c) \,\bigr)$$
+$$\kappa\bigl(\mathrm{Sh}_c(\ell)\bigr) \;=\; \mathcal{H}\bigl(\, \mathrm{dom}_{\mathrm{layer}} \,\Vert\, \sigma \,\Vert\, \mathrm{id}(\ell) \,\Vert\, \kappa_{\mathrm{root}} \,\bigr)$$
+$$\kappa\bigl(S_c\bigr) \;=\; \mathcal{H}\bigl(\, \mathrm{dom}_{\mathrm{sel}} \,\Vert\, \sigma \,\Vert\, \mathrm{id}(\mathrm{parent}) \,\Vert\, \kappa_{\mathrm{root}} \,\Vert\, \mathrm{extra} \,\bigr)$$
 
 with \(\mathcal{H}\) the raw hash of §2, \(\Vert\) byte concatenation,
-\(h(R)\) the root layer's stored identity
-hash, and \(\mathrm{id}(\cdot)\) a database id — so a non-root node folds
-its parent's *id*, never its parent's key. Every part is fixed-width or
-length-prefixed, so nothing needs a delimiter. Three ingredients deserve
-their own paragraph.
+\(\sigma\) the two salts below, \(h(R)\) the root layer's stored identity
+hash (length-prefixed), and \(\mathrm{id}(\cdot)\) a database id — so a
+non-root node folds its parent's *id*, never its parent's key. Every part
+is fixed-width or length-prefixed, so nothing needs a delimiter. Four
+ingredients deserve their own paragraph.
 
 **The domain tags.** Every hash here begins with a **domain-separation
 tag**: a literal byte string saying what kind of thing is being hashed.
 The node kinds take `root-shard-v1`, `layer-shard-v1` and
 `selection-shard-v1`; the composite command hash of §4 takes
-`composite-input-v1`; a verb's discriminator (`"search"`, `"loc"`) plays
+`composite-input-v1`, and the fold of a composite's \(\mathrm{extra}\)
+parts `composite-extra-v1`; a verb's discriminator (`"search"`, `"loc"`) plays
 the same role one level down. Tags keep the families disjoint even over
 identical payloads, and the version suffix is the upgrade path: bumping
 it strands every old entry rather than aliasing it, so a change of
 keying scheme needs no purge
 ([Caching](/docs/design/caching/#filter-aware-hashing)).
+
+**The salts, \(\sigma\).** A layer is cached with its rows already placed
+and already meaning what the query language made them mean, and neither
+is among a verb's inputs: the engine can change how rows are placed, or
+what a query means, while every input a key names stays the same. So
+every node key folds two constant byte strings after its domain tag
+(`index/src/db_diesel/read/layers.rs`): `PLACEMENT_RULE`, which names the
+rule that placed the rows, and `LANGUAGE`, which the engine changes
+whenever a change alters what the rows of a cached layer stand for.
+Changing either strands every layer cached before, exactly as bumping a
+domain tag does: those layers never hit again and age out, and nothing is
+purged or migrated.
 
 **\(\kappa_{\mathrm{root}}\) as an ingredient.** Only the root shard
 folds \(H(c)\) directly; the other two reach the command *through*

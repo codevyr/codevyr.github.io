@@ -75,18 +75,18 @@ a project reaches its layers through `root_layer_id`. Everything that a query
 can select, filter, or walk carries a layer.
 
 Because every row carries its layer, "which rows does this query see?" reduces to
-"which layers are visible?", and every visibility predicate is a single
-`layer = ANY($visible)` clause. Queries never reason about the *shape* of the
-layer graph — only about a flat set of visible ids.
+"which layers are visible?", and every visibility condition is a condition on a
+row's `layer` column against a set of layer ids (`layer = ANY(…)`). Queries
+never reason about the *shape* of the layer graph — only about flat sets of
+visible ids.
 
 Ids carry the kind in their sign. Root layers and the rows on them have
 positive ids; ephemeral layers and their rows negative, and a
 `CHECK ((id > 0) = (layer > 0))` on every data table pins the pairing. So a
 predicate can tell a persistent row from a query-time one without a join,
 and several paths lean on that: the owner lookup for ephemeral rows
-([§6.3](#placement)) requires `layer > 0`, the purge selects `layer < 0`, and
-the SQL cache's persistent branch guards on the sign
-([Caching §3](/docs/design/caching/#sql-result-cache)).
+([§6.3](#placement)) requires `layer > 0`, and the garbage collector of §8
+walks only the negative id space, so a root can never appear as a dependent.
 
 ## 3. Kinds and lifetimes {#kinds-and-lifetimes}
 
@@ -157,9 +157,11 @@ EphContext
 
 Two accessors turn this forest into the flat sets queries actually bind:
 
-- **`visible_ids()`** = roots ∪ every ephemeral layer, flattened. This is the binding set
-  for every `layer = ANY($visible)` predicate and the reference set for leak
-  checks. Queries see the flat set, never the structure.
+- **`visible_ids()`** = roots ∪ every ephemeral layer, flattened: the
+  reference set for leak checks (§7). A read binds the roots and the chain
+  (`chain_ids()`) as separate sets, so that its persistent half can be
+  cached across queries ([Caching §3](/docs/design/caching/#sql-result-cache)).
+  Queries see flat sets, never the structure.
 - **`root_ids()`** = just the roots — the persistent slice of visibility,
   which is each visible project's
   [persistent closure](#kinds-and-lifetimes).
@@ -302,19 +304,24 @@ guarantee that they stay apart is a single invariant: **every row a query
 returns must belong to a layer in that query's `visible_ids()`.** A row on any
 other layer — persistent or ephemeral — is a *leak*.
 
-The invariant is enforced at the type level. A selection can only be handed
-downstream wrapped in a `Checked<T>`, and the only way to build one runs the leak
-check first:
+The invariant is enforced on the SQL side. **Every read names its layers**:
+every occurrence of a layered table (`symbols`, `symbol_instances`,
+`symbol_refs`, `objects`) in a read carries a condition on its `layer`,
+rendered by the `EphVisibility` token, which a query builder can only obtain
+from the read path and which holds the layer ids itself. A test over every
+SQL text of the engine's suite (`sql/layers_named.rs`) fails on a read that
+names no layer for one of them.
+
+A selector's own read (`find_symbol`) also checks its result after the
+fact: it hands its selection back wrapped in a `Checked<T>`, and the only
+way to build one runs the leak check first:
 
 ```rust
 Checked::new(selection, eph)?   // bails (and logs) if any row's layer ∉ visible
 ```
 
-A verb that returns a `Checked<Selection>` has, by construction, proven that
-nothing inside it escapes the visible set. Combined with the
-`layer = ANY($visible)` predicate on every read, this gives a two-sided
-guarantee: the SQL only *fetches* visible rows, and the check *proves* it after
-the fact.
+The [canary](#kinds-and-lifetimes) is what gives that check something to
+catch: the server confirms at start that the canary row exists.
 
 ## 8. Lifetime and garbage collection {#lifetime-and-gc}
 

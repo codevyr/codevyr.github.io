@@ -80,11 +80,10 @@ own terms commute, since no two of them are of one kind, and so do
 `context` lines of one block, since no two of them set one kind. Nothing
 else reaches a statement from around it: a word written on a statement acts
 on that statement only. \(H(c)\) hashes per-verb inputs in source order
-([layer-keys §4](/docs/design/layer-keys/#command-hash)). The adopted
-[filter-expressions design](/docs/design/filter-expressions) codifies
-this per-tag table into a single law — a record of per-dimension
-slots, where positive slots replace and exclusions accumulate — and
-extends it over boolean slot *expressions* rather than single verbs.
+([layer-keys §4](/docs/design/layer-keys/#command-hash)).
+[Filter Expressions](/docs/design/filter-expressions) says how the words
+are parsed and classified, which dimensions replace, and what an
+expression of them compiles to.
 
 A verb can carry **several aspects at once**, contributing each to a
 different slot of \(c\): `search` both *populates* and contributes a
