@@ -183,8 +183,8 @@ stands for the instances its label found; `#a symbol` for their symbols.
 > name, with thousands of instances. `symbol` on such a statement asks for
 > all of them, and the answer may be cut:
 > `file("/linux/drivers/char/ipmi/bt-bmc.c") { has func symbol { } }` says
-> ``all 27 symbols in `has func symbol { }` are here, but not every instance
-> of them was read: …``, and the statement in its braces says ``at least N
+> ``all 27 symbols in `has func symbol` are here, but not every instance of
+> them was read: …``, and the statement in its braces says ``at least N
 > symbols in `{ }`: …``. Without the word the same query is the file's
 > own functions and what they refer to, read whole.
 
