@@ -115,7 +115,7 @@ instance refers to it; the skeleton has no objects map, and every detail
 row carries its own path.
 
 The `listing` cap, like the symbol cap, is set per statement by the
-[`limits()`](/docs/syntax#limits-verb) verb, on its statement or, on a
+word [`limits()`](/docs/syntax#limits-verb), on its statement or, on a
 `context` line, for every statement of a block; the server flag is only
 the default.
 
@@ -170,7 +170,7 @@ a page is poor cache currency.
 
 `0` disables the corresponding cap. Per request, `?limit=` (symbols) and
 `?listing=` override for one response; per statement, the
-[`limits(symbols=N, listing=M)`](/docs/syntax#limits-verb) verb overrides
+word [`limits(symbols=N, listing=M)`](/docs/syntax#limits-verb) overrides
 them, on its statement or, on a `context` line, for every statement of a
 block. An explanation prints the caps in force under `limits:`.
 

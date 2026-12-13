@@ -30,7 +30,7 @@ curl -X POST 'http://localhost:3002/query' \
 | `projection` | `signature` | Markdown only: `names`, `signature`, or `body` — how much source rides along. |
 | `sections` | `all` | Explain only: `ir` (the `== IR ==` block alone, computed from the query without running it; a query that does not parse or is refused is its `error:` alone) or `all` (the whole explanation: the query, the IR block, then the execution block, and `error:` for a query that failed). Any other value is a 400. |
 | `legend` | `false` | Explain only: `true` ends the explanation with a `legend:` section, one line per token the explanation printed, each with its meaning (see [the legend](/docs/explain#legend)); `false` prints none. A query refused before its IR printed no token and gets no legend; a query that failed while executing has its legend after its `error:`. Any other value is a 400. |
-| `listing` | server `--listing-cap` (100) | Max rows in any single per-node listing: instances per node and distinct out-edges per node. `0` = uncapped. Overridden per command by the [`limits()`](/docs/syntax#result-limits) verb. |
+| `listing` | server `--listing-cap` (100) | Max rows in any single per-node listing: instances per node and distinct out-edges per node. `0` = uncapped. Overridden per statement by the word [`limits()`](/docs/syntax#result-limits). |
 
 The markdown report prints each symbol as `label  (type)  path:line` and, under
 it, what it relates to. A pair is drawn once, with every relationship it has,
@@ -409,8 +409,8 @@ parameters override the server default. Set the env vars in
 | `--listing-cap` | `ASKL_LISTING_CAP` | 100 | rows per per-node listing (instances, distinct out-edges) |
 | `--probe-cap` | `ASKL_PROBE_CAP` | 1000 | discovery-read safety cap (see [Planning](/docs/design/planning#configuration)) |
 
-`0` disables the corresponding cap. Per command, the
-[`limits(symbols=N, listing=M)`](/docs/syntax#result-limits) verb overrides
+`0` disables the corresponding cap. Per statement, the word
+[`limits(symbols=N, listing=M)`](/docs/syntax#result-limits) overrides
 these defaults for the statement it is written on; on a `context` line it
 holds for every statement of the line's block. The design rationale — why
 discovery caps warn while assembly caps paginate — is in

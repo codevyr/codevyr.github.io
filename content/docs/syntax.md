@@ -25,7 +25,7 @@ statement2 {
 
 A **statement** is the fundamental unit of an Askl query. Each statement contains:
 
-- **Commands**: One or more verbs that define what to select or filter
+- **Words**: One or more words that define what to select or filter
 - **Scope**: Nested statements in braces, if any, that define relationships
 
 #### Statement Separation
@@ -48,7 +48,7 @@ are unioned into one graph. **Inside a scope, `;` does something else** — it
 separates *sibling* children, and those **conjoin**. See
 [Sibling Statements in a Scope](/docs/syntax/#sibling-statements-in-a-scope).
 
-Without newlines or semicolons, verbs on the same line belong to the same statement:
+Without newlines or semicolons, words on the same line belong to the same statement:
 
 ```askl
 func "foo"      /* Single statement: a type and a name, both hold */
@@ -59,7 +59,7 @@ an error, not two statements: write `"foo" or "bar"` for either, or
 `"foo"; "bar"` for two statements (see
 [One expression per kind](#one-expression-per-kind)).
 
-A scope `{` must be on the **same line** as its verb to attach:
+A scope `{` must be on the **same line** as its words to attach:
 
 ```askl
 "foo" { "bar" }  /* "bar" is inside foo's scope */
@@ -274,7 +274,7 @@ Glob strings work in every name position: bare selectors, `func()`/`file()`/`mod
 
 ### 5. Argument Types
 
-Verb arguments are typed. There are three primitive types:
+A word's arguments are typed. There are three primitive types:
 
 | Type | Written as | Example |
 |------|-----------|---------|
@@ -305,20 +305,20 @@ Literals belong in argument position only. A bare `42` or `true` at the start
 of a statement is not a selector — to name a symbol called `42`, quote it:
 `"42"`.
 
-Every verb declares which arguments it takes, and anything else is an error
+Every word declares which arguments it takes, and anything else is an error
 rather than silently dropped — `func("main", bogus=1)` and `func("a", "b")`
 (which reads one name) both fail at parse. Whitespace around `=` is fine:
 `limit = 500` and `limit=500` are the same.
 
-## Verb Types
+## Kinds of Words
 
-Verbs in Askl fall into three categories:
+The words of Askl fall into three categories:
 
 ### Selectors
 
 **Selectors add symbols to the result.** They query the database and produce nodes in the graph.
 
-| Verb | Description |
+| Word | Description |
 |------|-------------|
 | `"name"` / `g"pattern"` | Select symbols matching a name (exact) or glob pattern |
 | `func("name")` | Select functions matching a name |
@@ -490,7 +490,7 @@ write:
 
 **Filters constrain the selection without adding symbols.** They remove symbols that don't match criteria.
 
-| Verb | Description |
+| Word | Description |
 |------|-------------|
 | `hide(E)` | Leave out what `E` selects: on a statement, from that statement; on a `context` line, from every statement of its block (see [hide](#hide)) |
 | `unhide(B)`, `unhide` | Show again what `B` selects (bare: everything) of what is hidden before it, on a statement or for a block; the last hiding word that covers a symbol decides (see [unhide](#unhide)) |
@@ -520,7 +520,7 @@ write:
 
 **Modifiers change context or behavior** for the current statement or scope.
 
-| Verb | Description |
+| Word | Description |
 |------|-------------|
 | `has` | The statement is reached from its parent by containment (`▸`) |
 | `refs` | The statement is reached from its parent by an ordinary reference (`→`) |
@@ -542,7 +542,7 @@ write:
 
 ## Boolean Operators
 
-Predicate verbs combine with `or`, `and`, `not`, and grouping parentheses
+Predicate words combine with `or`, `and`, `not`, and grouping parentheses
 (adopted design: [Filter Expressions](/docs/design/filter-expressions)):
 
 ```askl
@@ -559,7 +559,7 @@ all where func and not g"test_*"         /* functions except test_* */
 expression beside it. A bare newline still terminates the
 statement; newlines are allowed inside parentheses.
 
-**What may appear in an expression.** Predicate verbs only: name patterns,
+**What may appear in an expression.** Predicate words only: name patterns,
 type selectors (bare or named), `project(...)`, `package(...)`.
 Everything else is rejected with a hint:
 traversal modes (`unnest`, `nested`), `hide( … )`, `unhide( … )`, `any(type)`
@@ -569,7 +569,7 @@ are [sources](#sources), joined with `union` and filtered with `where`;
 `some`, `forced` and `symbol` are
 words of their statement, written beside the expression (`some "a" or "b"`,
 `forced "a" or "b"`, `"a" or "b" symbol`).
-Inside an expression a verb contributes only its predicate — `file or dir
+Inside an expression a word contributes only its predicate — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
 
 **Relationship words are an expression of their own.** `has`, `refs`,
@@ -596,7 +596,7 @@ or calls` is not supported yet (the error offers both readings). See
   "x"`). What a whole block leaves out is a `context hide(E)` line.
 
 > **Footgun:** `func ("foo")` — with a space — is still an argument list,
-> not `func` AND a grouped name: a `(` after a verb name binds as
+> not `func` AND a grouped name: a `(` after a word binds as
 > arguments.
 
 Two shapes are rejected outright rather than guessed at: `not not x`
@@ -1370,7 +1370,7 @@ it, and the notice cannot tell that without a read of its own.
 
 ### any (Any Symbol Type)
 
-`any` is the type verb that constrains **no** type. It behaves exactly like
+`any` is the type word that constrains **no** type. It behaves exactly like
 `func`, `data` or `mod` — the same two forms — except that the type it asks
 for is "all of them".
 
@@ -1393,7 +1393,7 @@ func { { func "bar" } }     /* an untyped intermediate hop needs no `any` */
 
 > **Note:** `any` with no argument is an error. Use `all` to enumerate.
 
-## Generic Verbs
+## Other Words
 
 ### all (The Whole Index) {#all}
 
@@ -1781,7 +1781,7 @@ package("k8s.io/klog") "main" {}          /* main, under k8s.io/klog only */
 
 ### search (Full-text Content Search)
 
-Full-text search over the raw source bytes of every indexed file. Each occurrence of the query becomes an ephemeral symbol anchored at that byte range, and downstream verbs (`{ }`, `has`, `refs`, etc.) can compose with it just like any other selector.
+Full-text search over the raw source bytes of every indexed file. Each occurrence of the query becomes an ephemeral symbol anchored at that byte range, and what follows (`{ }`, `has`, `refs`, etc.) can compose with it just like any other selector.
 
 **Signature:**
 
@@ -2186,10 +2186,10 @@ Askl bounds work and responses at every level, and always says so when a
 bound was hit. Two different kinds of limit exist, and they mean
 different things:
 
-### The result budget (per command) {#result-budget}
+### The result budget (per statement) {#result-budget}
 
-Every **command** gets its own result budget — by default 100 distinct
-symbols. Commands never compete for one shared budget: in
+Every **statement** gets its own result budget — by default 100 distinct
+symbols. Statements never compete for one shared budget: in
 
 ```askl
 mod("amdgpu") { func };
@@ -2199,28 +2199,28 @@ mod("amdgpu") { func };
 
 the read of `func` stops at its limit (it [says so](#incompleteness):
 ``at least 1001 symbols in `func`: …``), and the answer shows 100 of the
-symbols it kept, while the `"sysfs_remove_file_from_group"` command shows
+symbols it kept, while the statement `"sysfs_remove_file_from_group"` shows
 every symbol it names — a dedicated selector always shows its results, no
-matter how large a neighbouring command's fan-out is. When any command
+matter how large a neighbouring statement's fan-out is. When any statement
 has more symbols than its budget, the response's `truncated` flag is set,
 and the symbols shown are the first by file path, offset and id among
-those the command kept. When the command's read was cut, which symbols it
+those the statement kept. When the statement's read was cut, which symbols it
 kept, and so which are shown, can differ from one run to the next.
 
-The verbs documented as *budget-bounded* elsewhere on this page —
+The words documented as *budget-bounded* elsewhere on this page —
 `all` and bare enumerations — are read to the [read cap](#incompleteness)
 like any statement, and the answer shows this budget of what they kept.
 `search` is bounded by its own per-project `limit=` instead; its matches
-meet the per-command symbol cap only when the response is assembled.
+meet the per-statement symbol cap only when the response is assembled.
 
-#### Raising the limits: the `limits()` verb {#limits-verb}
+#### Raising the limits: the word `limits()` {#limits-verb}
 
 `limits(symbols=N, listing=M)` overrides the defaults on the statement it
 is written on, and on that statement only; on a [`context` line](#context)
 it holds for every statement of the line's block. At least one of `symbols` or `listing` must be given; `0` means
 unlimited.
 
-- `symbols` — distinct symbols (nodes) the command's selection may ship.
+- `symbols` — distinct symbols (nodes) the statement's selection may ship.
 - `listing` — rows in any single per-node listing: instances per node
   and distinct out-edges per node. An edge's call sites are never capped;
   the UI pages them from the edge endpoint. See

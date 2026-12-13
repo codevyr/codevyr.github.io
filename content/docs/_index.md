@@ -20,7 +20,7 @@ New to Codevyr? Start here:
 - **[Reading an Explanation](/docs/explain)** - What `format=explain` prints: the IR of a query, what the engine did on the database, and every token with its meaning
 - **[Composition Model](/docs/composition)** - Understanding containment relationships between symbols
 - **[Function Pointer Dispatch](/docs/dispatch)** - Tracing function pointer and interface method dispatch to implementations
-- **[Design](/docs/design/)** - Algorithms, data model, and correctness proofs behind the query engine and its verbs
+- **[Design](/docs/design/)** - Algorithms, data model, and correctness proofs behind the query engine and its words
 
 ## Need Help?
 

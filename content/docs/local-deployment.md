@@ -51,7 +51,7 @@ Result-size knobs can be tuned the same way: `ASKL_MAX_RESULT_SYMBOLS`
 (symbols per command) and `ASKL_LISTING_CAP` (rows per per-node listing)
 bound what one response carries; see the
 [HTTP API](/docs/api#configuration) for defaults, per-request overrides,
-and the in-query `limits()` verb.
+and the in-query word `limits()`.
 
 ## 3) Generate a Kubernetes index
 

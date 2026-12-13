@@ -132,7 +132,7 @@ through the `read` dispatch point, and the ones that assign it
 (`ops->read = impl`, or an initializer inside a function). Telling the two
 apart is [asking by relationship](#asking-by-relationship).
 
-### Combine with other verbs
+### Combine with other words
 
 ```askl
 context hide(package("test") or package("mock"))
@@ -253,7 +253,7 @@ The indexer creates refs from the interface method's declaration to each matchin
 
 ### Querying Go interfaces
 
-The `method` verb is an alias for `field`, provided for readability in Go/OOP contexts:
+The word `method` is an alias for `field`, provided for readability in Go/OOP contexts:
 
 ```askl
 method("Read") { func }
