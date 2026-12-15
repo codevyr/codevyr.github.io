@@ -23,7 +23,7 @@ curl -X POST 'http://localhost:3002/query' \
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `limit` | server `--max-result-symbols` (100) | Max distinct symbols **per command**. Every command gets this budget for itself — a dedicated selector's results are never squeezed out by another command's fan-out. Overridden per command by [`limits(symbols=)`](/docs/syntax#result-limits). `0` = unlimited. |
+| `limit` | server `--max-result-symbols` (100) | Max distinct symbols **per statement**. Every statement gets this budget for itself — a named statement's results are never squeezed out by another statement's fan-out. Overridden per statement by [`limits(symbols=)`](/docs/syntax#result-limits). `0` = unlimited. |
 | `detail` | `full` | `skeleton` returns the graph's structure only — nodes, edges, containment — and leaves instances and call sites to the pagination endpoints; `full` inlines them. The UI asks for `skeleton`; one-shot consumers such as the MCP server take `full`. Any other value is a 400. |
 | `projects` | all indexed projects | Comma-separated project names to make visible; an unknown name is a 400. See [narrowing the request](/docs/syntax#project-project-filter). |
 | `format` | `json` | `json`, `markdown` (a rendered report instead of the graph), or `explain` (plain text in two blocks: `== IR ==`, what the query determines — every statement with its record, the conditions and operands, one line per core — then `== execution ==`, what happened on the database in the order it happened — `limits:`, `budgets:`, `preparation:`, for each top-level statement its start (`materialise:`, `probes:`, `counts:`, `placement:`, `own reads:`) and its reads (`reads of %n:`, with `compiled:` for a core read in one read and `optional statements:`), `results:`, `after the statements:`, `answer:`, `warnings:` or `error:`; `sections=ir` gives the IR block only, and `legend=true` adds a `legend:` section naming every token printed with its meaning). How to read it: [Reading an Explanation](/docs/explain). |
@@ -126,7 +126,9 @@ second node and the self-edge cut short:
   ],
   "warnings": [],                      // e.g. "at least N symbols in `X`:
                                        // …" (see below)
-  "truncated": false,                  // some command hit its `limit`
+  "truncated": false,                  // some statement has more symbols
+                                       // than its budget (a warning says
+                                       // which, and how many)
   "total_symbols": 2,                  // distinct symbols before capping
   "edges_truncated": []                // node ids whose out-edge listing was
                                        // capped — fetch the rest per node
@@ -138,11 +140,17 @@ field is absent when false.
 
 Field notes:
 
-- `truncated` / `total_symbols` — the symbol `limit` applies per
-  command; `truncated` is true when **any** command overflowed its
-  budget. Within a command, the symbols shown are the first by
-  `(path, offset, id)` among those it kept; when its read was cut, which
-  symbols it kept can differ between runs.
+- `truncated` / `total_symbols` — the symbol budget (`limits(symbols=)`)
+  applies per statement; `truncated` is true when **any** statement has
+  more symbols than its budget. Each such statement says so in
+  `warnings`, at its words and with its own counts:
+  ``100 of 541 symbols in `dir` are shown — narrow with a type filter
+  (`{ func }`), `hide(...)`, `project(...)`, or fewer hops`` ("of at
+  least 541" when a read was cut as well). The Report prints the same
+  sentence, because it prints the warnings. Within a statement, the
+  symbols shown are the first by `(path, offset, id)` among those it
+  kept; when its read was cut, which symbols it kept can differ between
+  runs.
 - `incomplete` — a limit cut the answer while it was being computed, and
   a warning says in which statement. The two flags are different facts.
   `truncated` alone: every symbol was found, the response shows the first
@@ -396,6 +404,34 @@ curl 'http://localhost:3002/v1/edge/12890223412/12885652740/occurrences?limit=2'
   it happened. A relation from an index that names no place has none
   either.
 
+## GET /v1/language {#language}
+
+The words of the language and the grammar an editor highlights it with, as
+the engine that answers has them. No parameters, no authentication.
+
+```jsonc
+{
+  "words": [                           // every word a query can write,
+    { "text": "func",  "kind": "type" },          // with its kind
+    { "text": "calls", "kind": "relationship" },
+    { "text": "where", "kind": "set" },
+    ...
+  ],
+  "monarch": { ... }                   // a Monaco Monarch definition
+}
+```
+
+- `words` — the engine's one list. A word's `kind` is what it is in the
+  language: `type`, `project`, `package` and `relationship` (tests of that
+  kind), `source`, `hiding`, `statement`, `logical`, `set`, `layerLiteral`.
+  Names, values (`true`, `false`) and labels are not words.
+- `monarch` — a [Monarch](https://microsoft.github.io/monaco-editor/monarch.html)
+  language definition as plain JSON (regular expressions as strings). Its
+  word arrays (`typeWords`, `relationshipWords`, …) are filled from the
+  list above, so an editor that loads it colours exactly the words of the
+  engine it talks to. The web app loads it at start and keeps no grammar of
+  its own; until it arrives the text is uncoloured.
+
 ## Server configuration {#configuration}
 
 Each cap has a CLI flag and an environment variable; per-request query
@@ -405,7 +441,7 @@ parameters override the server default. Set the env vars in
 
 | Flag | Env | Default | Bounds |
 |---|---|---|---|
-| `--max-result-symbols` | `ASKL_MAX_RESULT_SYMBOLS` | 100 | distinct symbols per command |
+| `--max-result-symbols` | `ASKL_MAX_RESULT_SYMBOLS` | 100 | distinct symbols per statement |
 | `--listing-cap` | `ASKL_LISTING_CAP` | 100 | rows per per-node listing (instances, distinct out-edges) |
 | `--probe-cap` | `ASKL_PROBE_CAP` | 1000 | discovery-read safety cap (see [Planning](/docs/design/planning#configuration)) |
 
