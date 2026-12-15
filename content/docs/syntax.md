@@ -711,8 +711,23 @@ Selects file symbols.
 file("main.go")          /* Files whose last component is "main_go" (leaf match) */
 file("/src/main.go")     /* Exact path match */
 all where file           /* All files (budget-bounded) */
-dir("/src") { file }     /* Files in /src directory */
+dir("/src") { has file } /* Files in /src directory */
 ```
+
+A file refers to the files it includes: in a C index every `#include` is an
+[ordinary reference](#refs-ordinary-references) from the including file to
+the included one, standing at the directive's operand. A header the compiler
+read from outside the project (a system header) is a file of the index too.
+
+```askl
+file("/linux/drivers/char/ipmi/bt-bmc.c") { refs file }   /* what bt-bmc.c includes */
+file { refs file("/linux/include/linux/ipmi_smi.h") }     /* who includes ipmi_smi.h */
+```
+
+So a statement `{ file }` with no relationship word under a directory, a
+module or a file answers with the files it contains *and* the files those
+include; `{ has file }` is the contents alone, `{ refs file }` the includes
+alone.
 
 
 ### dir
@@ -723,7 +738,8 @@ Selects directory symbols.
 dir("cmd")               /* Directories named "cmd" (leaf match) */
 dir("/src")              /* Exact path match for /src */
 all where dir            /* All directories (budget-bounded) */
-dir("/") { file }        /* Files in root directory (no has needed) */
+dir("/") { has file }    /* Files in the root directory */
+dir("/") { file }        /* Those, and the files they include */
 dir("/") {}              /* Everything under the root directory */
 ```
 
@@ -821,8 +837,9 @@ require it.
 A statement in braces that writes no relationship word — and is given none by a `context` line of its block — is reached from its parent by every relationship ([the default is all four](#default-relationship)). Type selectors do not change that:
 
 ```askl
-/* Files inside /src */
+/* Files /src contains OR its files include; `has` keeps only the contents */
 dir("/src") { file }
+dir("/src") { has file }
 
 /* Functions the module contains OR references; `has` keeps only the contents */
 mod("pkg") { func }
@@ -899,11 +916,13 @@ Containment is read from the depth-first interval the indexer records for every 
 
 ### refs (Ordinary references)
 
-Selects the references a token makes: a call, a variable used, a type named in a declaration, a macro invoked.
+Selects the references a token makes: a call, a variable used, a type named in a declaration, a macro invoked. Naming another file or package is a reference as well: a C `#include` refers from the including file to the included file, and a Go `import` from the importing file to the package.
 
 ```askl
 "foo" { refs "bar" }  /* foo names bar */
 "foo" { "bar" }       /* any relationship — the same answer for two functions */
+file("bt-bmc.c") { refs file }   /* the files bt-bmc.c includes */
+file("main.go") { refs mod }     /* the packages main.go imports */
 ```
 
 `refs` is one of four relationships, not "everything that is not containment":
@@ -2053,7 +2072,7 @@ mod("config") { data }     /* All data symbols in a module */
 ### Directory Contents
 
 ```askl
-dir("/src") { file }       /* All files in /src */
+dir("/src") { has file }   /* All files in /src */
 dir("/src") {}             /* Directories and files in /src */
 ```
 

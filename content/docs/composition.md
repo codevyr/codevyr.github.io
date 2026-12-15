@@ -78,7 +78,8 @@ selectors never change the relationship:
 mod("pkg") { func }
 mod("pkg") { has func }
 
-dir("/src") { file }           /* Files in /src */
+dir("/src") { has file }       /* Files in /src */
+dir("/src") { file }           /* Those, and the files they include */
 dir("/") {}                    /* Directories and files (default child types) */
 
 /* "bar": referenced by main, or declared inside it */
@@ -87,7 +88,7 @@ dir("/") { func("main") { "bar" } }
 
 A type word on the parent says nothing about the child: a scope with no
 type word accepts every type. `dir("/src") { }` is everything under the
-directory, and `dir("/src") { file }` is its files
+directory, and `dir("/src") { has file }` is its files
 ([a type word and the scopes around it](/docs/syntax/#type-word-scope)).
 
 ## Several Children in One Scope

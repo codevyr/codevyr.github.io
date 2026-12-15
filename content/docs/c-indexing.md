@@ -164,6 +164,14 @@ reference. What a macro *generates* — declarations that exist only because it
 expanded — is recorded as ordinary instances, placed where the compiler read
 them.
 
+**An `#include` is a reference.** Each directive gives the including file one
+ordinary reference to the included file, standing at the directive's operand
+(`<linux/fs.h>`); a header included from inside a header refers from that
+header. It states no role. Every file the compiler read is a file of the
+index, system headers too. So `file("bt-bmc.c") { refs file }` lists what a
+file includes and `file { refs file("fs.h") }` who includes a header; see
+[file](/docs/syntax/#file).
+
 **A name is one symbol; each declaration and definition is an instance of
 it.** `vfs_read` is one symbol with two instances, the declaration in
 `include/linux/fs.h` and the definition in `fs/read_write.c`. A name that
