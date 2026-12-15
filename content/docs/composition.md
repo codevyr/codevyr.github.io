@@ -321,13 +321,30 @@ dir("/cmd") { mod { func("main") } }
 
 ### Dependency Scope
 
-Find external dependencies used by a module:
+A function refers to what it names, not to the package the name lives in:
+`zap.AddCaller()` is a reference to `AddCaller`. So "which functions use a
+package" is asked through the package's contents, with a
+[label](/docs/syntax/#labels-and-reuse):
 
 ```askl
-mod("myapp") { func { refs mod("external") } }
+/* The functions of myapp that use something of package "external" */
+quiet mod("external") { has @used }
+mod("myapp") { has func { refs #used } }
+
+/* The other way round: the packages main names something of */
+quiet "main" { refs @named }
+mod { has #named }
 ```
 
-This finds functions in "myapp" that reference the "external" module. Note: `refs` says the inner statement is reached by a reference only; without it, containment would count too.
+The first statement is computed and not drawn (`quiet`); its label carries
+what the package contains, or what `main` names, into the second.
+
+What a *file* imports is a reference of its own, from the file to the package:
+
+```askl
+file("main.go") { refs mod }                 /* the packages main.go imports */
+file { refs mod("external") }                /* the files that import it */
+```
 
 ### Refactoring Support
 
