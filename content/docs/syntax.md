@@ -110,7 +110,7 @@ are described under [Relationship Words](#relationship-modifiers).
 
 #### The default is all four {#default-relationship}
 
-A statement in braces with no relationship word on it is reached by **any** of the four: `"foo" { "bar" }` keeps `bar` whether `foo` references it, contains it, declares it or holds it. That is why `mod("pkg") { func }` and `file("/main.go") { "handler" }` work without `has`, and why `"foo" { "bar" }` reads as "foo calls bar" when both are functions, which cannot contain one another. A word says how its own statement is reached, and no other: the statements nested below go back to the default unless a [`context` line](#context) holds a word for their block. Type selectors — `func`, `mod`, `file`, … — never change the relationship; they only constrain the symbol type.
+A statement in braces with no relationship word on it is reached by **any** of the four: `"foo" { "bar" }` keeps `bar` whether `foo` references it, contains it, declares it or holds it. That is why `mod("pkg") { func }` and `file("/main.go") { "handler" }` work without `has`, and why `"foo" { "bar" }` reads as "foo calls bar" when both are functions, which cannot contain one another. A word says how its own statement is reached, and no other: the statements nested below go back to the default unless a [`context` line](#context) holds a word for their block. Type words — `func`, `mod`, `file`, … — never change the relationship; they only constrain the symbol type.
 
 #### Instances and the word `symbol` {#symbol}
 
@@ -228,7 +228,7 @@ A name with **separators** uses pattern matching across the full symbol path:
 
 #### Path-based Matching for Files and Directories
 
-File and directory selectors support additional matching modes:
+The type words `file` and `dir` support additional matching modes:
 
 | Argument | Matching | Example |
 |----------|----------|---------|
@@ -258,7 +258,7 @@ file(g"*.go")       // all Go files
 hide(g"*_test")     // leave out test symbols
 ```
 
-Glob strings work in every name position: bare selectors, `func()`/`file()`/`mod()`/... (in both selector and filter mode), `any()` and `hide()`.
+Glob strings work in every name position: bare names, `func()`/`file()`/`mod()`/... (as a start and as a test), `any()` and `hide()`.
 
 **Matching rules:**
 
@@ -302,7 +302,7 @@ Which type an argument takes follows what it means, not what it looks like.
 yes/no.
 
 Literals belong in argument position only. A bare `42` or `true` at the start
-of a statement is not a selector — to name a symbol called `42`, quote it:
+of a statement is not a name — to name a symbol called `42`, quote it:
 `"42"`.
 
 Every word declares which arguments it takes, and anything else is an error
@@ -312,11 +312,19 @@ rather than silently dropped — `func("main", bogus=1)` and `func("a", "b")`
 
 ## Kinds of Words
 
-The words of Askl fall into three categories:
+A statement is made of **names**, **type words**, **sources**,
+**relationship words** and **tests**. Beside them stand the **hiding
+words**, the **statement words** (words about the statement itself), and
+the **logical** and **set** words that join the others. Inside a
+`layer { … }` block stand its **layer literals** (`ephemeral_symbol`,
+`ephemeral_instance`, `ephemeral_ref`).
 
-### Selectors
+### Names: where a statement starts {#selectors}
 
-**Selectors add symbols to the result.** They query the database and produce nodes in the graph.
+**Names add symbols to the result.** They query the database and produce
+nodes in the graph. A type word with a name is the type and the name
+together. The last three rows are [sources](#sources), which start a
+statement too.
 
 | Word | Description |
 |------|-------------|
@@ -340,7 +348,7 @@ The words of Askl fall into three categories:
 name, type, project, package and relationship. Expressions of different kinds
 written side by side all hold, in any order: `func "main"` and `"main" func`
 are the same, and so are `project("kueue") func("main")` and `func("main")
-project("kueue")`. A typed selector is the type and the name together:
+project("kueue")`. A type word with a name is the type and the name together:
 `func("open")` is `func "open"`.
 
 Two expressions of the same kind side by side are an error, and the error
@@ -486,15 +494,13 @@ write:
 | `"e" { all where func }` | ``` `all` stands at top level: … ``` |
 | `"e" { quiet "a" }` | ``` `quiet` marks a top-level statement as computed but not drawn; … ``` |
 
-### Filters
+### Tests {#filters}
 
-**Filters constrain the selection without adding symbols.** They remove symbols that don't match criteria.
+**Tests constrain the selection without adding symbols.** A test is true or
+false of one candidate, and removes the symbols for which it is false.
 
 | Word | Description |
 |------|-------------|
-| `hide(E)` | Leave out what `E` selects: on a statement, from that statement; on a `context` line, from every statement of its block (see [hide](#hide)) |
-| `unhide(B)`, `unhide` | Show again what `B` selects (bare: everything) of what is hidden before it, on a statement or for a block; the last hiding word that covers a symbol decides (see [unhide](#unhide)) |
-| `any(type)`, `any(project)`, `any(package)`, `any(relationship)` | Cancel the setting of that kind (see [context](#context)) |
 | `project("name")` | Only include symbols from a specific project |
 | `package("path")` | Only include symbols strictly under a package path |
 | `func` (no name) | Only include function symbols |
@@ -506,19 +512,31 @@ write:
 | `mod` (no name) | Only include module symbols |
 | `file` (no name) | Only include file symbols |
 | `dir` (no name) | Only include directory symbols |
+| `any(type)`, `any(project)`, `any(package)`, `any(relationship)` | Cancel the setting of that kind (see [context](#context)) |
 
-> **Note:** Type selectors like `func` behave differently based on arguments:
-> - Without a name (`func`) → **Filter**: constrains the statement it is written in to that type, and no other statement
-> - With a name (`func("foo")`) → **Selector**: one branch of its statement, carrying its own type
+> **Note:** A type word like `func` behaves differently based on arguments:
+> - Without a name (`func`) → a **test**: constrains the statement it is written in to that type, and no other statement
+> - With a name (`func("foo")`) → a **start**: one branch of its statement, carrying its own type
 > - `any("foo")` is the name at every type; `any` always takes its argument
 > - `all where func` enumerates all functions (budget-bounded)
 >
 > For namespace scoping use composition (`mod("x") { has "name" }`), a dotted
 > name (`"x.name"`) or a glob (`g"x.*"`).
 
-### Modifiers
+### Hiding words {#hiding-words}
 
-**Modifiers change context or behavior** for the current statement or scope.
+**Hiding words leave symbols out before anything is selected** (see
+[hide](#hide)).
+
+| Word | Description |
+|------|-------------|
+| `hide(E)` | Leave out what `E` selects: on a statement, from that statement; on a `context` line, from every statement of its block (see [hide](#hide)) |
+| `unhide(B)`, `unhide` | Show again what `B` selects (bare: everything) of what is hidden before it, on a statement or for a block; the last hiding word that covers a symbol decides (see [unhide](#unhide)) |
+
+### Relationship words {#relationship-words-in-brief}
+
+**A relationship word says how the statement it is written on is reached
+from its parent** (see [Relationship Words](#relationship-modifiers)).
 
 | Word | Description |
 |------|-------------|
@@ -527,6 +545,14 @@ write:
 | `declares` | The statement is reached by what a macro's invocations declared (`↦`) |
 | `holds` | The statement is reached by what a slot holds (`⇢`) |
 | `calls`, `writes`, `takes` / `reads` | `refs`, narrowed to the references that state that role |
+
+### Statement words {#modifiers}
+
+**Statement words change how the statement they are written on is read**,
+or, on a `context` line, every statement of its block.
+
+| Word | Description |
+|------|-------------|
 | `context` | A line whose words hold for every statement of its block (see [context](#context)) |
 | `label("name")` / `@name` | Label this statement for reuse |
 | `unnest` | List every descendant, folded symbols included |
@@ -534,15 +560,25 @@ write:
 | `forced`, `forced(calls)` | The line from the parent is drawn by the query, not read from the index; it requires nothing (see [forced](#forced)) |
 | `some` | The statement is required whatever it names (see [Required and optional statements](#required-and-optional-statements)) |
 | `symbol` | The statement stands for symbols, all their instances together, instead of instances (see [Instances and the word `symbol`](#symbol)) |
+| `quiet` | In front of a top-level statement: computed, its labels too, and not drawn (see [Sources](#sources)) |
+| `limits(symbols=N, listing=M)` | This statement's own limits (see [limits](#limits-verb)) |
 
 > **Which children filter is stated, not inferred from a marker**: see
 > [Required and optional statements](#required-and-optional-statements). A
 > child that names a start is required and filters its parent, any other is
 > optional and lists, and `some` makes one required.
 
+### Logical and set words {#logical-and-set-words}
+
+| Word | Description |
+|------|-------------|
+| `or`, `and`, `not` | Join tests (see [Boolean Operators](#boolean-operators)) |
+| `union` | Joins sources: the rows of either (see [Sources](#sources)) |
+| `where` | Follows a source and puts the tests that filter it after it (see [Sources](#sources)) |
+
 ## Boolean Operators
 
-Predicate words combine with `or`, `and`, `not`, and grouping parentheses
+Tests combine with `or`, `and`, `not`, and grouping parentheses
 (adopted design: [Filter Expressions](/docs/design/filter-expressions)):
 
 ```askl
@@ -559,22 +595,22 @@ all where func and not g"test_*"         /* functions except test_* */
 expression beside it. A bare newline still terminates the
 statement; newlines are allowed inside parentheses.
 
-**What may appear in an expression.** Predicate words only: name patterns,
-type selectors (bare or named), `project(...)`, `package(...)`.
+**What may appear in an expression.** Tests only: name patterns,
+type words (bare or with a name), `project(...)`, `package(...)`.
 Everything else is rejected with a hint:
 traversal modes (`unnest`, `nested`), `hide( … )`, `unhide( … )`, `any(type)`
 and labels are not
-predicates; `search(...)`, `loc(...)`, layer literals, label uses and `all`
+tests; `search(...)`, `loc(...)`, layer literals, label uses and `all`
 are [sources](#sources), joined with `union` and filtered with `where`;
 `some`, `forced` and `symbol` are
 words of their statement, written beside the expression (`some "a" or "b"`,
 `forced "a" or "b"`, `"a" or "b" symbol`).
-Inside an expression a word contributes only its predicate — `file or dir
+Inside an expression a word contributes only its test — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
 
 **Relationship words are an expression of their own.** `has`, `refs`,
 `declares`, `holds` and the role words join with each other, with `or` and
-parentheses only (`{ calls or holds … }`), and never with a predicate:
+parentheses only (`{ calls or holds … }`), and never with a test:
 `func and has` is an error that says to write them side by side, and `func
 or calls` is not supported yet (the error offers both readings). See
 [Joining relationship words](#relationship-or).
@@ -603,16 +639,16 @@ Two shapes are rejected outright rather than guessed at: `not not x`
 (remove both), and a line that *begins* with `or` or `and` — an operator
 continues a statement onto the next line only when it ends the previous one.
 
-## Type Selectors
+## Type Words {#type-selectors}
 
-Type selectors target specific symbol types. As explained above, they act as **selectors** (with a name) or **filters** (without a name).
+Type words target specific symbol types. As explained above, they act as a **start** (with a name) or a **test** (without a name).
 
-### Selector vs Filter Behavior
+### With a name or bare {#selector-vs-filter-behavior}
 
 | Syntax | Role | Behavior |
 |--------|------|----------|
-| `func("name")` | Selector | Queries functions matching "name" |
-| `func` | Filter | Constrains to functions; derives from its neighbours |
+| `func("name")` | Start | Queries functions matching "name" |
+| `func` | Test | Constrains to functions; derives from its neighbours |
 | `all where func` | Source | Enumerates ALL functions (budget-bounded) |
 
 **Why this default?** A bare type word denotes a huge set; on its own it
@@ -628,7 +664,7 @@ Selects function symbols.
 func("handler")         /* Functions matching "handler" */
 func("http.Handler")    /* Functions matching both "http" and "Handler" */
 all where func          /* All functions (budget-bounded) */
-file("/main.go") { func }  /* Functions in main.go (filter mode) */
+file("/main.go") { func }  /* Functions in main.go (bare: a test) */
 ```
 
 ### type
@@ -639,7 +675,7 @@ Selects type symbols (structs, interfaces, type declarations).
 type("Request")          /* Types matching "Request" */
 type("http.Request")     /* Types matching both "http" and "Request" */
 all where type           /* All types (budget-bounded) */
-mod("net/http") { type }  /* Types in module (filter mode) */
+mod("net/http") { type }  /* Types in module (bare: a test) */
 type("Request") { type }  /* Types referenced by Request */
 ```
 
@@ -652,7 +688,7 @@ Selects data symbols (package-level variables and constants).
 data("Debug")            /* Data symbols matching "Debug" */
 data("config.Debug")     /* Data symbols matching both "config" and "Debug" */
 all where data           /* All data symbols (budget-bounded) */
-mod("config") { data }   /* Data symbols in module (filter mode) */
+mod("config") { data }   /* Data symbols in module (bare: a test) */
 ```
 
 
@@ -834,7 +870,7 @@ require it.
 
 ### Statements without a relationship word
 
-A statement in braces that writes no relationship word — and is given none by a `context` line of its block — is reached from its parent by every relationship ([the default is all four](#default-relationship)). Type selectors do not change that:
+A statement in braces that writes no relationship word — and is given none by a `context` line of its block — is reached from its parent by every relationship ([the default is all four](#default-relationship)). Type words do not change that:
 
 ```askl
 /* Files /src contains OR its files include; `has` keeps only the contents */
@@ -1117,7 +1153,7 @@ is related by `holds` or `declares`. `field("slot") { refs "my_read" }`:
 `refs` lists only ordinary references (`→`); `field("slot")` holds 1 symbol that `"my_read"` matches (`⇢`): `my_read`. `{ holds … }` or `{ … }` lists it
 ```
 
-**An optional statement passed over a slot.** This one is about a filter, not a
+**An optional statement passed over a slot.** This one is about a test, not a
 relationship word. `"via" { func }` lists the functions `via` calls, and `via`
 also calls through a field, which `func` leaves out together with the
 functions stored in it:
@@ -1357,7 +1393,7 @@ literally sits in, and `unnest` for all of them:
 nested { "data_d" }     /* func_a */
 ```
 
-> **Where the modifier goes.** A traversal mode belongs to the statement whose
+> **Where the mode goes.** A traversal mode belongs to the statement whose
 > reach it bounds. For downward traversal that is the statement *inside* the
 > braces — `file("main.c") { nested }`, not `file("main.c") nested { }` — and
 > for upward derivation it is the statement that owns the scope. A mode
@@ -1400,7 +1436,7 @@ for is "all of them".
 data { context data; any(type) { "bar" } }   /* the middle statement matches all types, not just data */
 ```
 
-**`any("name")`** is a selector, and matches that name at whatever type carries
+**`any("name")`** names a start, and matches that name at whatever type carries
 it — where `func("ioctl")` finds only the function, `any("ioctl")` also finds
 the macro and the struct:
 
@@ -1527,8 +1563,8 @@ wildcard needs a glob: `hide(g"kl*" and package("k8s.io/klog"))`.
 
 `hide(E)` holds no kind: hidings add up, on one statement, on one line, on
 several lines and along the nesting, and a second `hide` never replaces the
-first. `not E` and `hide(E)` are two mechanisms: `not E` is a test in the
-filter of the one statement it is written on, beside its other tests (see
+first. `not E` and `hide(E)` are two mechanisms: `not E` is a test of
+the one statement it is written on, beside its other tests (see
 [Boolean Operators](#boolean-operators)).
 
 **Hiding comes before selecting.** What is hidden is not found by any
@@ -1758,9 +1794,9 @@ what is left out of every statement of a block is `hide(E)`.
 refused. `context` begins its line: a word in front of it is refused rather
 than lost.
 
-### project (Project Filter)
+### project (Project Test) {#project-project-filter}
 
-Filters results to a specific project (useful in multi-project setups).
+Keeps the symbols of one project (useful in multi-project setups).
 
 ```askl
 project("myproject") "main" {}    /* main from myproject; what it relates to, from any project */
@@ -1769,7 +1805,7 @@ context project("myproject"); "main" {}   /* everything from myproject */
 
 #### Filtering a project vs. narrowing the request
 
-`project(...)` is a **predicate**: the query runs across every project the
+`project(...)` is a **test**: the query runs across every project the
 request can see, and keeps the rows belonging to the named one. Which projects
 are visible at all is a property of the **request**, not of the query text:
 
@@ -1786,7 +1822,7 @@ The two compose in the obvious way: narrowing to `linux` and then asking for
 `project("rdma-core")` returns nothing, because `rdma-core` is not visible to
 that request.
 
-### package (Package Path Filter)
+### package (Package Path Test) {#package-package-path-filter}
 
 Keeps only symbols strictly under a package path. Written on a statement it
 filters that statement; on a [`context` line](#context) every statement of
@@ -1800,7 +1836,7 @@ package("k8s.io/klog") "main" {}          /* main, under k8s.io/klog only */
 
 ### search (Full-text Content Search)
 
-Full-text search over the raw source bytes of every indexed file. Each occurrence of the query becomes an ephemeral symbol anchored at that byte range, and what follows (`{ }`, `has`, `refs`, etc.) can compose with it just like any other selector.
+Full-text search over the raw source bytes of every indexed file. Each occurrence of the query becomes an ephemeral symbol anchored at that byte range, and what follows (`{ }`, `has`, `refs`, etc.) can compose with it just like any other source.
 
 **Signature:**
 
@@ -2219,7 +2255,7 @@ mod("amdgpu") { func };
 the read of `func` stops at its limit (it [says so](#incompleteness):
 ``at least 1001 symbols in `func`: …``), and the answer shows 100 of the
 symbols it kept, while the statement `"sysfs_remove_file_from_group"` shows
-every symbol it names — a dedicated selector always shows its results, no
+every symbol it names — a statement that names a symbol always shows it, no
 matter how large a neighbouring statement's fan-out is. When any statement
 has more symbols than its budget, the response's `truncated` flag is set,
 and the symbols shown are the first by file path, offset and id among

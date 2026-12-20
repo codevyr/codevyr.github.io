@@ -185,11 +185,11 @@ Field notes:
   a truncated list never misrepresents what kind of symbol a node is.
   The instances endpoint pages the rest.
 - `warnings` — each has a `message` and the `location` of the statement
-  it is about. A selector that matched nothing may carry `suggestions`:
+  it is about. A name that matched nothing may carry `suggestions`:
   query text that would match, to type in its place — the same name under
   the type it exists as (`data("module_mutex")`, `file("/src/a.c")`), or
   the nearest existing names for a typo. `name_exists` says the name is
-  real and a filter or scope excluded it.
+  real and a test, a hiding word or a scope excluded it.
 
   A statement whose read stopped at its limit says so in one of two ways.
   When symbols may be missing it carries ``at least N symbols in

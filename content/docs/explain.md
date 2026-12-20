@@ -44,7 +44,7 @@ numbered. Then come two blocks.
   explanation (the server's always is) ends with the request's time and its
   slowest SQL statements.
 
-A *statement* is one selector of the query with its braces; a *top-level
+A *statement* is one run of words of the query with its braces; a *top-level
 statement* is one that no braces hold. A statement is *required* when its
 parent can only keep a row if the statement has rows too: it names where to
 start (a name, a glob, a source), it is written with `some`, or it lies

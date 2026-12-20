@@ -69,9 +69,9 @@ unless a `context` line of their block says otherwise
 
 ## Containers need no `has`
 
-Because a bare scope accepts any relationship, container selectors (`dir`, `file`,
+Because a bare scope accepts any relationship, container type words (`dir`, `file`,
 `mod`) list their contents directly. Nothing is set implicitly, and type
-selectors never change the relationship:
+words never change the relationship:
 
 ```askl
 /* Functions the module contains — or references; `has` keeps only the contents */
@@ -240,7 +240,7 @@ file {
 }
 ```
 
-Type selectors (`func`, `mod`, `file`, …) take no part in it: they constrain
+Type words (`func`, `mod`, `file`, …) take no part in it: they constrain
 the symbol type and leave the relationship as they found it. A statement with
 no word on it, and none held for its block, is reached by any relationship.
 The full rule, for types, projects and hidings as well, is in the
