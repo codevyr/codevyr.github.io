@@ -94,8 +94,10 @@ second node and the self-edge cut short:
           "line": 453
         }
       ],
-      "query_statements": [            // which statements selected it
-        { "start": 30, "end": 47, "text": "\"rw_verify_area\" " }
+      "query_statements": [            // which statements selected it:
+                                       // each by the range of its words,
+                                       // without braces or blanks
+        { "start": 30, "end": 46, "text": "\"rw_verify_area\"" }
       ],
       "instances_truncated": true,     // the list was capped at 2
       "total_instances": 3             // its instances in this answer,
