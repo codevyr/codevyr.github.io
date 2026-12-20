@@ -310,7 +310,7 @@ first:
   is drawn from what was read, and the warning counts what was kept:
   ``at least N symbols in `project("linux")`: the read that found them
   stopped at its limit, so each is a true match and there may be more.
-  Narrow it with a name or glob, a type filter, `hide(...)`, `project(...)`,
+  Narrow it with a name or glob, a type word, `hide(...)`, `project(...)`,
   or fewer hops``, where N is how many the read kept (a little over 1000).
   Every symbol shown is a true match; more may exist. A statement read by
   itself, such as `g"*_lock"`, says the same of itself: ``at least N
@@ -340,9 +340,11 @@ what the engine did on the database.
   `"open" "close"`, are refused too; the error offers `"open" or "close"`.
 - **Too many results.** A statement shows at most 100 symbols by default. When it finds
   more, the Report tab says so: `project("linux") g"*kmalloc*"` finds 255
-  and says ``100 of 255 symbols are shown — narrow with a type filter
-  (`{ func }`), `hide(...)`, `project(...)`, or fewer hops.``; the other
-  symbols were found but not shown. Narrow the query with a project, a
+  and says ``100 of 255 symbols in `project("linux") g"*kmalloc*"` are
+  shown — narrow with a type word (`func`) or `hide(...)` ``; the other
+  symbols were found but not shown. The sentence offers the ways that can
+  still narrow that statement: here the project is already named, and no
+  hop leads to a top-level statement. Narrow the query with a project, a
   type word or `hide(…)`, or raise the limit with
   [`limits(symbols=…)`](/docs/syntax/#limits-verb). A *cut* answer, with the
   warning "at least N symbols", "none found … there may be some" or "not

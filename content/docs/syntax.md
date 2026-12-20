@@ -2304,7 +2304,7 @@ read found more than the read cap of symbols says:
 ```text
 at least 1001 symbols in `g"*_lock"`: the read that found them stopped at
 its limit, so each is a true match and there may be more. Narrow it with a
-name or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
+name or glob, a type word, `hide(...)`, `project(...)`, or fewer hops
 ```
 
 The warning quotes the statement it is about; a query can earn several.
@@ -2332,7 +2332,7 @@ thousands of instances, one per driver) says
 all 2 symbols in `"init_module" or "cleanup_module"` are here, but not
 every instance of them was read: the read stopped at its limit of rows, so
 a line from an instance it left out may be missing. Narrow it with a name
-or glob, a type filter, `hide(...)`, `project(...)`, or fewer hops
+or glob, a type word, `hide(...)`, `project(...)`, or fewer hops
 ```
 
 This is stronger than the result budget: the symbol set itself may be

@@ -144,9 +144,12 @@ Field notes:
   applies per statement; `truncated` is true when **any** statement has
   more symbols than its budget. Each such statement says so in
   `warnings`, at its words and with its own counts:
-  ``100 of 541 symbols in `dir` are shown — narrow with a type filter
-  (`{ func }`), `hide(...)`, `project(...)`, or fewer hops`` ("of at
-  least 541" when a read was cut as well). The Report prints the same
+  ``100 of 541 symbols in `dir` are shown — narrow with `hide(...)` ``
+  ("of at least 541" when a read was cut as well). The sentence offers
+  only the ways that can still narrow that statement: a type word,
+  `hide(...)` or `project(...)` when the statement holds none yet, fewer
+  hops when a hop reaches it; `dir` in `dir { "kmalloc" }` under
+  `context project("linux")` already has its type and its project. The Report prints the same
   sentence, because it prints the warnings. Within a statement, the
   symbols shown are the first by `(path, offset, id)` among those it
   kept; when its read was cut, which symbols it kept can differ between
