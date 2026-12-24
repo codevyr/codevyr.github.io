@@ -259,6 +259,40 @@ core %3
 The `no` statement is a core of its own, resolved by itself before its
 parent is tested, and nothing it finds is drawn.
 
+A [set step](/docs/syntax/#set-steps) is an instruction of its statement's
+head. For `quiet @all func(g"vfs_*"); quiet @k func { "kfree" }; #all minus
+#k` the statement `#all minus #k` reads its two labels as operands, and
+`minus` compares them by symbol (`by=symbols`; with `instances( … )` on the
+right, `by=rows`):
+
+```text
+%5 = statement `#all minus #k` line=1 : Set<Instance>
+     in       top
+     role     required why=start
+     own      `#all` `#k`
+     relates  none
+     context
+       project `project("linux")` line=1
+%6 = operand %5 source=label text=`#all` from=%2 : Set<Symbol>
+%7 = operand %5 source=label text=`#k` from=%3 : Set<Symbol>
+%8 = minus %6 %7 by=symbols : Set<Instance>
+```
+
+Under `results:`, the `step` line says how the step ran:
+
+```text
+value %3 symbols=1001 : Set<Instance, cut> 1001
+value %5 symbols=103 : Set<Instance, whole> 268
+step %8 left=108 right=1001 out=103 tested=108 found=5 notfound=103 : whole
+```
+
+`k` was cut at 1001 symbols, so absence from it says nothing by itself:
+each of the 108 symbols on the left was asked of `k`'s own statement
+(`tested=`), 5 of them it would have found and `minus` removed them
+(`found=`), 103 it would not (`notfound=`), and the result is whole. A
+symbol that test could not decide would be counted as `undecided=` and
+make the result `cut`.
+
 **The execution block.** `limits:` gives the request's caps: a read that
 keeps a statement's rows keeps the rows of at most 1000 symbols (`read=`),
 within 10000 rows (`keeps=`); a probe resolves a statement of at most 1000
@@ -388,7 +422,9 @@ this section from that file whenever it changes.
 | `edgecapped` | how many shown symbols have more out-edges to shown symbols than the edge cap |
 | `emptied` | the condition that emptied a compiled core which kept nothing, with the statement the fact is said on and the statement it names |
 | `ids` | a statement read whole whose ids are bound into the read above without driving it |
+| `intersect` | a set step of a statement's head: the rows of each value whose key (by=) is among the other's |
 | `kept` | what the compiled read kept of a statement, and how the statement was read |
+| `minus` | a set step of a statement's head: the rows of the first value whose key (by=) is not among the second's |
 | `operand` | a source of a statement: a label's value, a materialised layer, or every row |
 | `populate` | one SQL statement of a layer's populate transaction |
 | `probe` | a probe of a statement: a read kept to the probe cap as a statement's read is to the read cap (its symbols, then their rows) that finds the instances the statement selects: whole when it has at most the probe cap in symbols and their rows fit 10 × the probe cap |
@@ -396,9 +432,11 @@ this section from that file whenever it changes.
 | `request` | the request's wall time, and what its statements took summed (they may overlap) |
 | `slow` | one of the SQL statements that took longest |
 | `statement` | a statement of the query, numbered in pre-order: its own words, the line they start on, its row type |
+| `step` | a set step as it ran: how many symbols its two values held (left=, right=) and its result (out=), ? where they were not read, and whether the result is whole or cut |
 | `stop` | a statement the placement cannot read, and why |
 | `test` | an instruction fused into the read above as a test, nested depth= levels down |
 | `totals` | the size of the engine's answer: its instances and symbols before the request's symbol cap, how many symbols it shows, and the references, edges and containment read among those; before the listing cap |
+| `union` | a set step of a statement's head: the rows of either value |
 | `unplaced` | the instructions the placement left unplaced because their core stopped |
 | `value` | a statement's value: the instances it selected in the end |
 
@@ -446,6 +484,9 @@ this section from that file whenever it changes.
 | `all=` | the budget of a core nothing names a start of: the most rows its driver and each walk from it read |
 | `along=` | the condition it was read along |
 | `budget=` | the budget it is held to: an arm's in the rows it visits, a stop's in tests or levels |
+| `by=` | what a set step compares a row by |
+| `by=rows` | the row itself: the right side is written instances( … ), its exact instances |
+| `by=symbols` | its symbol: a row stays or goes with every row of its symbol |
 | `containment=` | how many containment edges |
 | `count=` | how many rows a count read counted for the arm (n+: more than n) |
 | `depth=` | how many levels down tests nest: a test's level; under budgets:, the most one read may nest; on a stop, how deep a read would nest |
@@ -460,6 +501,7 @@ this section from that file whenever it changes.
 | `edges=` | how many edges the references are drawn as |
 | `extent=` | the budget of an extent walk and of each drive from a walk into the tables, in rows |
 | `for=` | the statement it was issued for |
+| `found=` | on a set step, of the symbols tested=, how many the cut value's statement would have found |
 | `from=` | the value it is read from |
 | `how=` | how it was read |
 | `how=cutlabel` | the rows a cut label gave it, bound as a test of its rows (with along=, both ways) and read back out against what was kept of from=: every statement of the core is then cut |
@@ -482,15 +524,19 @@ this section from that file whenever it changes.
 | `known=guess` | only a guess: no upper end and no lower end above zero; never checked |
 | `known=measured` | exactly: counted, or read whole |
 | `known=unknown` | nothing is known of it |
+| `left=` | on a set step, how many symbols its first value held |
 | `limit=` | the limit its rows are compared with: as many rows as the limit means it was cut |
 | `line=` | the line of the query it is written on, as numbered under query: |
 | `lines=` | the conditions that join the statements of the core |
 | `neighbour=` | the statement the fact names |
+| `notfound=` | on a set step, of the symbols tested=, how many the cut value's statement would not have found |
+| `out=` | on a set step, how many symbols its result held |
 | `per=` | how many rows one row may read per arm |
 | `probe=` | the probe cap, in symbols: a probe resolves a statement of at most this many symbols whose rows fit 10 × this |
 | `read=` | the read cap, in symbols: every read that keeps a statement's rows (its own read, a compiled core's, a derive's) keeps the rows of at most this many symbols, every row of each, within keeps= rows; past the cap in symbols it is cut, past keeps= with every symbol found not every instance of them is read (a derive, which counts its symbols over rows read to keeps=, is cut) |
 | `receiver=` | the statement the fact is said on |
 | `references=` | how many references |
+| `right=` | on a set step, how many symbols its second value held |
 | `root=` | the statement the core is read from |
 | `rows=` | how many rows: on a placed core, its root's; on a read, how many it returned (?: it never returned) |
 | `shown=` | how many of the answer's symbols it shows under the symbol cap |
@@ -517,14 +563,17 @@ this section from that file whenever it changes.
 | `step=own` | the statement's own read |
 | `step=probe` | issued for the probe it names (probe:%n) |
 | `step=rows` | what the compiled read it names (rows:%n) kept of the statement, read back with its families |
+| `step=spared` | whether the empty core of the compiled read it names (spared:%n) has a match with one of its `no` lines not tested: whether a row passed the lines beside it |
 | `step=stage` | the stage read it names (stage:Sk): the statement read by itself, a stage of a core too big for one read |
 | `summed=` | what they took summed |
 | `symbols=` | how many symbols; under limits:, the symbol cap per statement: the answer shows at most this many symbols of each statement and reads its edges among them (0: none) |
 | `target=` | the budget of a walk from a target, in references |
+| `tested=` | on a set step with a cut value whose absences it uses (the right side of minus) or completes (an operand of intersect), how many symbols in hand it asked of that value's own statement, read from their rows: found= of them it would have found (removed by minus, kept by intersect), notfound= it would not |
 | `tests=` | how many tests: under budgets:, the most one read may hold; on a stop, how many a read would hold |
 | `text=` | the source as written |
 | `took=` | how long it took |
 | `total=` | how many rows all rows together may read per arm |
+| `undecided=` | on a set step, how many symbols of its first value it left undecided and did not keep (n+: at least n, rows past the probe cap were not in hand): its second value is the right side of minus and was cut, so absence from it is unknown, and the per-row test (tested=) could not decide them within its budget, or no such test exists; the result is cut |
 | `unfinished=` | how many never finished |
 | `visits=` | the row types its read visits |
 | `walked=` | on a placed read, how many rows each arm of the executed read walked, in the form of work= (per arm, in order, rows/budget): n exactly, l.. at least l when the walk stopped at its budget (l is the budget plus one), ? where the read walked nothing to a budget on that arm (a statement given by id, a leaf tested per row); printed only when some arm walked |

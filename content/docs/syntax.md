@@ -410,7 +410,7 @@ statement too.
 | `dir("name")` | Select directories matching a name |
 | `use("label")` / `#label` | A [source](#sources): the instances a labeled statement selected |
 | `search("text")` | A [source](#sources): full-text search, creating a symbol per byte-range match of `text` in indexed source content |
-| `all` | A [source](#sources): the whole index, top level only; `all where func` enumerates every function (budget-bounded) |
+| `all` | A [source](#sources): the whole index at top level, what the parent relates to on the left of `minus` in braces; `all where func` enumerates every function (budget-bounded) |
 
 ### One expression per kind {#one-expression-per-kind}
 
@@ -466,7 +466,7 @@ their nested scopes, joined by label references — must contain at least one
 (`func`, `project(...)`, `package(...)`) cannot produce anything on its
 own and is rejected with a hint instead of silently returning an empty result.
 
-### Sources: `where`, `union`, `all`, `quiet` {#sources}
+### Sources: `where`, `union`, `minus`, `intersect`, `all`, `quiet` {#sources}
 
 **A source is a set fixed before any candidate is looked at.** There are
 five:
@@ -477,7 +477,7 @@ five:
 | `search("text")` | the matches of a literal in the indexed source text |
 | `loc("file", line)` | the code at one line |
 | `layer { … }` | the symbols a layer literal makes |
-| `all` | the whole index (top level only) |
+| `all` | the whole index; in braces, written only left of `minus`, what the parent relates to |
 
 Every other term — a name, a type word, `project(...)`, `package(...)`,
 `not …` — is a **test**: something true or false of one
@@ -530,6 +530,208 @@ filters the union as a whole, and says so with parentheses:
 
 `#x union #y where func` is an error that prints the parenthesised form.
 
+#### The set steps: `union`, `minus`, `intersect` {#set-steps}
+
+**The set steps combine sources by their rows.** `minus` and `intersect`
+compare **symbols**: a row stays or goes with every row of its symbol.
+
+| Written | Keeps |
+|---|---|
+| `#a union #b` | the rows of either |
+| `#a minus #b` | the rows of `a` whose symbol is not among `b`'s |
+| `#a intersect #b` | the rows of `a` and of `b` whose symbol is among the other's (either order gives the same) |
+
+On the kernel, with three labels:
+
+```askl
+context project("linux")
+quiet @all func(g"vfs_*")             /* the 108 vfs_ functions */
+quiet @k func { "kfree" }             /* the functions that refer to kfree */
+quiet @r func { "rw_verify_area" }    /* the 24 functions that refer to rw_verify_area */
+```
+
+each of these, written after them, answers:
+
+| Written | The answer |
+|---|---|
+| `#all minus #k` | the 103 vfs_ functions that refer to no kfree |
+| `#all intersect #r` | the 10 that refer to rw_verify_area |
+| `#all intersect #k intersect #r` | the 2 that refer to both: `vfs_readv`, `vfs_writev` |
+| `#all minus #k minus #r` | the 95 that refer to neither |
+| `(#all minus #k) intersect #r` | the 8 that refer to rw_verify_area and to no kfree |
+| `(#all minus #k) union #r` | 119: the 103, and the 24 of `r`, 8 of them among the 103 |
+
+`quiet` keeps the operands out of the drawing; without it they are drawn
+with the result, and the difference cannot be seen.
+
+**`instances( … )` on the right compares exact instances.** `#a minus
+instances(#b)` is the rows of `a` that are not rows of `b`; `#a intersect
+instances(#b)` the rows in both. The kernel has two definitions of
+`hyperv_cleanup`, and both are one symbol:
+
+```askl
+context project("linux")
+quiet @x func("hyperv_cleanup") { "hv_set_msr" }   /* the definition in arch/x86/hyperv/hv_init.c */
+quiet @y func("hyperv_cleanup") { "__weak" }       /* the __weak one in drivers/hv/hv_common.c */
+#x minus #y                 /* empty: y holds the symbol */
+#x minus instances(#y)      /* hyperv_cleanup, its definition in hv_init.c */
+```
+
+`#x intersect #y` is
+`hyperv_cleanup` with both definitions; `#x intersect instances(#y)` is
+empty, since no instance is in both. The empty `#x minus #y` says what to
+write:
+
+```text
+every symbol in `#x` is also in `#y`, so `minus` keeps none. `#y` holds other instances of them: write `#x minus instances(#y)` to remove only the same instances.
+```
+
+`instances( )` stands on the right of `minus` or `intersect` only.
+
+**Two different set words need parentheses**: `(#all minus #k) union #r`
+or `#all minus (#k union #r)`. One word chains, read left to right:
+`#all minus #k minus #r` is `#all minus (#k union #r)`, the same 95. An
+operand filtered in its own parentheses is filtered alone:
+`#all minus (#r where g"*write*")` removes only the 4 functions of `r`
+named `*write*` and keeps 104.
+
+**A set expression is the head of its statement.** Its other words —
+`where`, `symbol`, a relationship word, `some`, `no` — and its braces act on
+the result:
+
+```askl
+/* after the three labels above */
+(#all minus #k) where g"*read*"              /* 5: vfs_iocb_iter_read, vfs_iter_read, vfs_read, vfs_readlink, vfs_splice_read */
+(#all intersect #r) { "fsnotify_modify" }    /* the 5 of the 10 that also refer to fsnotify_modify */
+(#all intersect #r) symbol                   /* the same 10, as symbols */
+```
+
+Write such words after a parenthesised expression, as above: `#x minus
+#y symbol` reads as if `symbol` belonged to `#y`, though it marks the
+statement too.
+
+**In braces a set expression is a statement like any other.** It is
+[required](#required-and-optional-statements) when it holds a start —
+`minus` by its left side, `union` by every operand, `intersect` by either —
+so `"a" { #x minus #y }` keeps `a` only when one of its relations is in the
+result:
+
+```askl
+context project("linux")
+quiet @v func(g"vfs_*"); quiet @k func { "kfree" }
+dir("/linux/mm") { has func { #v minus #k } }   /* the 10 functions of mm that refer to a vfs_ function that refers to no kfree */
+```
+
+In braces, `all` is what the parent relates to, and it is written only left
+of `minus`: `{ all minus #w }` lists what the parent relates to outside `w`.
+
+```askl
+context project("linux")
+quiet "vfs_write" { @w }
+"vfs_read" { all minus #w }   /* the 9 that vfs_read relates to and vfs_write does not: new_sync_read, add_rchar, FMODE_READ, … */
+```
+
+`"vfs_read" { #w }` lists the other 15, the ones both relate to.
+
+**By symbol is not by name.** The same function in two projects is two
+symbols, and a match of `search` is a symbol of its own. When the two sides
+are whole and can share no symbol, the answer says so:
+
+```askl
+quiet @x project("linux") func("memcpy"); quiet @y project("ucx") func("memcpy")
+#x intersect #y   /* empty */
+#x minus #y       /* memcpy of linux */
+```
+
+```text
+`#x` and `#y` come from different projects (`linux`, `ucx`) and share no symbol, so `intersect` keeps none
+`#x` and `#y` come from different projects (`linux`, `ucx`) and share no symbol, so `minus` removed nothing
+```
+
+and for a `search` operand (`quiet @x func("hyperv_cleanup"); #x intersect
+search("hyperv_cleanup")` in `linux`):
+
+```text
+`search("hyperv_cleanup")` holds its matches as a symbol of their own, so it shares no symbol with `#x`, and `intersect` keeps none
+```
+
+The function that holds a match is `func { has search("…") }`.
+
+**A set step asks nothing of its rows; `no` does.** On the kernel
+`#all minus #k` above and `func(g"vfs_*") { no "kfree" }` give the same
+103 functions. They differ in two ways:
+
+- `minus` keeps a row that is only declared, since its symbol is not in
+  the right side; [`no`](#no) keeps only a parent [with a
+  body](#symbol). In `ucx`, `quiet @p func("printf"); quiet @f func {
+  "free" }; #p minus #f` is `printf`, and `func("printf") { no "free" }`
+  is empty: printf is only declared there.
+- `no` tests each parent at any depth below it (`no func { "kfree" }`:
+  no function it refers to refers to kfree); a set step works between two
+  whole sets, fixed before it runs.
+
+An operand whose own statement left something out (a symbol only declared,
+a folded one, a hidden one) keeps its own notice; the step adds none.
+
+**A cut operand.** When a read stops at its limit, the step still answers
+what it can, and says how far:
+
+- A cut left side of `minus`, or a cut operand of `union`, gives a lower
+  bound: `(all where func) minus #r` says ``at least 1001 symbols in
+  `(all where func) minus #r` ``.
+- A cut right side of `minus` is tested per row: each row of the left side
+  is asked of the right side's own statement (would it have found that
+  row's symbol; with `instances( )`, that row). `quiet @k func { "kfree" }`
+  stops at 1,001 symbols and says ``at least 1001 symbols in `quiet @k
+  func` ``, yet `#all minus #k` is exact: 103.
+- A cut operand of `intersect` is tested the same way against the other
+  side's symbols: exact beside a whole side (`#all intersect #k` is
+  5), a lower bound when both are cut (`#k intersect #m`, with `quiet @m
+  func { "kmalloc" }`, says ``at least 760 symbols in `#k intersect #m` ``).
+- The same holds under `no`: `{ no #k }` with a cut `#k` is tested per row
+  too (see [no](#no)).
+
+A row that test cannot decide within its budget is **undecided**: it is
+not kept, and the answer says it is incomplete. So is every row against a
+cut right side that has no such test, a cut `search` or `layer { }`
+(`quiet @f func("kfree"); #f minus search("kfree")` says ``none found in
+`#f minus search("kfree")` within the read's limit; there may be some``),
+and every row of `all` in braces against a cut right side, since `all`
+there is not read by itself:
+
+```askl
+context project("linux")
+quiet @k func { "kfree" }
+func("vfs_read") { all minus #k }          /* vfs_read alone: none found in `all minus #k` within the read's limit; there may be some */
+quiet "vfs_read" { @rel }; #rel minus #k   /* the 24 that vfs_read relates to */
+```
+
+Narrow the left side, or the right side until it is whole, or label what
+the parent relates to, as in the last line.
+
+**The refusals**, each with what to write:
+
+| Written | The error says |
+|---|---|
+| `#all minus #k union #r` | ``` `minus` and `union` meet: write `(#all minus #k) union #r` or `#all minus (#k union #r)` ``` |
+| `#x minus #y where func` | ``` `minus` and `where` meet: write `(#x minus #y) where func` ``` |
+| `"vfs_read" { minus #w }` | ``` `minus` removes `#w` from what stands on its left, and nothing stands there: write `all minus #w` (what the parent relates to, outside `#w`) ``` |
+| `"vfs_read" { all intersect #y }` | ``` `all` in braces is what the parent relates to, and is written only left of `minus`: write its tests alone (`{ func }`) ``` |
+| `#x minus func` | ``` `minus` joins sources, and `func` is a test: write `#x where not func` ``` |
+| `#x intersect func` | ``` `intersect` joins sources, and `func` is a test: write `#x where func` ``` |
+| `"vfs_read" { func minus #w }` | ``` `minus` joins sources, and `func` is a test: write `(all minus #w) where func` ``` |
+| `#x minus func { "kfree" }` | ``` `minus` joins sources, and `func { "kfree" }` is a statement: label it (`quiet @k func { "kfree" }`) and write `#x minus #k` ``` |
+| `#x symbol union #y` | ``` `symbol` marks a whole statement, and `#x symbol` is one side of `union`: write `(#x union #y) symbol`, or label it first (`quiet @s #x symbol`) ``` |
+| `instances(#x) minus #y` | ``` `instances( )` makes `minus` or `intersect` compare exact instances, and stands on their right side only: write `#x minus instances(#y)` ``` |
+| `#x minus @k #y` | ``` `minus` joins sources, and `@k` labels a statement: write it in front of its statement (`@k #x minus #y`) ``` |
+
+Two forms are not run yet, and are refused with what to write instead:
+
+| Written | The error says |
+|---|---|
+| `search("kfree_rcu") minus search("kvfree_rcu")` | ``` `search("kfree_rcu") minus search("kvfree_rcu")` compares two materialised sources, whose rows are not told apart yet: label one of them first (`quiet @s search("…")`) and write `#s` ``` |
+| `"vfs_read" { #w intersect (all minus #y) }` | ``` `intersect` compares the symbols of `all minus #y`, what the parent relates to, which are not read by themselves yet: write `all` only as the left side of `minus` here ``` |
+
 **A match of `search` is a symbol of its own**, never a function or a type,
 so a type test on it can never hold. The function that holds a match is one
 scope away: `func { has search("abc") }`.
@@ -558,10 +760,10 @@ write:
 | `#x and func` | ``` `and` joins tests, and `#x` is a source: write `#x where func` ``` |
 | `not #x` | ``` `not` takes a test, and `#x` is a source ``` |
 | `#x union #y where func` | ``` `union` and `where` meet: write `(#x union #y) where func` ``` |
-| `#x where func where "e"` | ``one filter: write `#x where func "e"` `` |
+| `#x where func where "e"` | ``one `where` per statement: write `#x where func "e"` `` |
 | `search("abc") where func` | ``a match of `search("abc")` is never `func`: for the `func` holding one, write `func { has search("abc") }` `` |
 | `where func` | ``` `where` follows a source (`#x`, `search(…)`, `loc(…)`, `all`) and filters it; a statement that writes no source has no `where`: … ``` |
-| `"e" { all where func }` | ``` `all` stands at top level: … ``` |
+| `"e" { all where func }` | ``` `all` in braces is what the parent relates to, and is written only left of `minus`: write its tests alone (`{ func }`) ``` |
 | `"e" { quiet "a" }` | ``` `quiet` marks a top-level statement as computed but not drawn; … ``` |
 
 ### Tests {#filters}
@@ -645,7 +847,10 @@ or, on a `context` line, every statement of its block.
 | Word | Description |
 |------|-------------|
 | `or`, `and`, `not` | Join tests (see [Boolean Operators](#boolean-operators)) |
-| `union` | Joins sources: the rows of either (see [Sources](#sources)) |
+| `union` | Joins sources: the rows of either (see [the set steps](#set-steps)) |
+| `minus` | The rows of the left source whose symbol is not among the right's (see [the set steps](#set-steps)) |
+| `intersect` | The rows of both sources whose symbol is among the other's (see [the set steps](#set-steps)) |
+| `instances( … )` | On the right of `minus` or `intersect`: compare exact instances, not symbols (see [the set steps](#set-steps)) |
 | `where` | Follows a source and puts the tests that filter it after it (see [Sources](#sources)) |
 
 ## Boolean Operators
@@ -673,7 +878,7 @@ Everything else is rejected with a hint:
 traversal modes (`unnest`, `nested`), `hide( … )`, `unhide( … )`, `any(type)`
 and labels are not
 tests; `search(...)`, `loc(...)`, layer literals, label uses and `all`
-are [sources](#sources), joined with `union` and filtered with `where`;
+are [sources](#sources), joined with the [set steps](#set-steps) and filtered with `where`;
 `some`, `forced` and `symbol` are
 words of their statement, written beside the expression (`some "a" or "b"`,
 `forced "a" or "b"`, `"a" or "b" symbol`).
@@ -1601,11 +1806,13 @@ all where project("linux")                /* Everything in project linux, budget
 all where g"test.*"                       /* Everything under namespace test */
 ```
 
-`all` stands at top level only. A statement in braces already starts from
-what its parent relates to, so it writes its tests alone:
+In braces `all` is what the parent relates to, and it is written only on
+the left of [`minus`](#set-steps): `"vfs_read" { all minus #w }`. Anywhere
+else in braces it would only repeat a shorter form (`{ all where func }` is
+`{ func }`), and it is refused:
 
 ```text
-`all` stands at top level: a statement in braces already starts from what its parent relates to, so write its tests alone (`{ func }`)
+`all` in braces is what the parent relates to, and is written only left of `minus`: write its tests alone (`{ func }`)
 ```
 
 ### some (required whatever it names) {#some}
@@ -1702,7 +1909,19 @@ func("kvfree") { some func and not "kfree" }   /* kvfree, with is_vmalloc_addr a
 ```
 
 The first says `` every `func("kvfree")` relates to `"kfree"`, so `no
-"kfree"` keeps none ``.
+"kfree"` keeps none ``. Beside another line of the parent the sentence
+names the rows that passed it: `func("kvfree") { "vfree"; no "kfree" }`
+says `` every `func("kvfree")` that passes its other tests relates to
+`"kfree"`, so `no "kfree"` keeps none ``. Where no row passed the other
+lines, their own note is said instead.
+
+**A container is asked through what it holds.** A directory, a file or a
+module relates to what its contents relate to, so
+`dir("/linux/mm") { no "kfree" }` is empty and says `` every
+`dir("/linux/mm")` relates to `"kfree"`, so `no "kfree"` keeps none ``:
+some function in mm refers to kfree. For the functions of mm that do not,
+write the hop: `dir("/linux/mm") { has func { no "kfree" } }` (``at least
+976 symbols in `has func` ``: the read stops at its limit).
 
 **`no calls "x"` means no direct line.** A call through a macro or a helper
 is a longer path, and a longer path is written one statement per hop.
@@ -1714,6 +1933,34 @@ func("evdev_read") { no calls "schedule" }                              /* evdev
 func("evdev_read") { refs macro { refs macro { calls "schedule" } } }   /* the path: wait_event_interruptible, __wait_event_interruptible, schedule */
 func(g"vfs_*") { no calls func { calls "kfree" } }                       /* the 101 vfs_ functions that call no function that calls kfree */
 ```
+
+The longer path works under `no` as well, a middle hop included:
+`func("evdev_read") { no refs macro { refs macro { calls "schedule" } } }`
+is empty, because that path exists.
+
+**`no` over a label.** `{ no #k }` keeps a parent that relates to no row
+of `k`. A label holds what its statement found, so it differs from writing
+that statement under `no`: a callee that is only declared is not in `k`
+(its body could not be asked), and does not block the parent, while under
+`no` it is unknown, and unknown is never a yes (below):
+
+```askl
+context project("linux")
+quiet @k func { "kfree" }
+func(g"vfs_*") { no #k }                   /* 102 vfs_ functions */
+func(g"vfs_*") { no func { "kfree" } }     /* 101: one refers to a function only declared */
+```
+
+`k` stops at its read's limit (``at least 1001 symbols in `quiet @k func` ``),
+yet `{ no #k }` is exact: under `no`, a cut label is tested per row by its
+own statement (would it have found what the parent relates to), as a cut
+right side of [`minus`](#set-steps) is. A row that test cannot decide is
+left out, and the answer says "at least N".
+
+`func(g"vfs_*") { no "kfree" }` and `#all minus #k` (in
+[the set steps](#set-steps)) give the same 103 functions; a set step asks
+nothing of its rows, so `minus` keeps a function only declared, where `no`
+does not.
 
 **Unknown inside `no` is never a yes.** What the braces under `no` reach is
 unknown when it has no body anywhere in the index (a function declared and
@@ -1745,6 +1992,7 @@ statement's words:
 | `` 2 symbols in `func(g"vfs_*")` are kept although they relate to what `hide(g"*inode*")` (line 2) hides: `no calls func` did not test it. Write `unhide` on it (`no calls func unhide`) to test everything. `` | `no` tests only what is not [hidden](#hide); said only when hiding changed which parents are kept. |
 | `` at least 65 symbols in `func(g"__x64_sys_*")` are kept although they relate to folded (macro-generated) symbols: `no calls func` did not test them. Add `unnest` to test them (`unnest no calls func`), or name one. `` | A `no` statement that names nothing leaves folded symbols out ([traversal modes](#traversal-modes)); said only when that changed which parents are kept. |
 | `` every `func("kvfree")` relates to `"kfree"`, so `no "kfree"` keeps none `` | The empty answer is the test's: every parent asked has the line. |
+| `` every `func("kvfree")` that passes its other tests relates to `"kfree"`, so `no "kfree"` keeps none `` | The same beside other lines of the parent (`func("kvfree") { "vfree"; no "kfree" }`): rows passed those lines, and `no` left out each of them. |
 | `` 3 symbols in `dir` are kept although they hold files the index did not read: `no "kfree"` did not test those files. `` | A file no compilation opened has no lines to test. |
 
 The hidden row comes from
@@ -2238,7 +2486,7 @@ label("handlers") "handler" {}
 The `#` prefix is shorthand for `use("...")`.
 
 A label use is a [source](#sources): filter it with `where` and join it with
-`union`. Under a parent it is [required](#required-and-optional-statements), as a
+`union`, `minus` or `intersect` ([the set steps](#set-steps)). Under a parent it is [required](#required-and-optional-statements), as a
 name is: `"main" { #handlers }` keeps `main` only if it relates to one of the
 handlers.
 
