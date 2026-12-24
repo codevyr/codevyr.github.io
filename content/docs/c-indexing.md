@@ -180,6 +180,41 @@ instance of one `init_module`. A query statement stands for instances, and
 the word [`symbol`](/docs/syntax/#symbol) makes it stand for the whole
 symbol.
 
+### Bodies {#bodies}
+
+**Every instance that has a body carries its text's span, and no other
+does.** A definition always has one, a declaration and a comment never do.
+The kind decides which text:
+
+- a function: its braces;
+- a struct, union or enum: its braces (a typedef that wraps a record's
+  definition: that record's braces; any other typedef: its extent);
+- a variable: its initializer, or its whole extent when it has none, so
+  `struct mutex m;` at file scope has a body and `extern struct mutex m;`
+  has none;
+- an enum constant: its value where one is written, else its extent;
+- a macro: its replacement text (`#define X` has an empty one, which is a
+  body);
+- a field: its extent;
+- a file: the whole file, when a compilation opened it (the main file and
+  every file it includes, also an empty header or one its include guard
+  skipped); a file that is only in the repository has none, since no
+  compilation read it;
+- a directory or module: its place in each file it holds, whether or not
+  the file was read, because the directory does hold the file.
+
+Where the kind's text cannot be placed in the file (a record or a name a
+macro made), the extent stands for it, so a struct made through a macro
+does not look like a forward declaration. A definition a macro invocation
+made keeps its body.
+
+So a prototype, an `extern`, a forward declaration, a comment and a file no
+compilation opened have no body, and an index written this way says so
+([what an index states](/docs/syntax/#what-an-index-states)). The engine
+uses it to ask a required child only of what has a body: a prototype in a
+header is not a caller ([Instances and the word
+`symbol`](/docs/syntax/#symbol)).
+
 ### Where things sit {#placement}
 
 Two sentences place every declaration and every reference:

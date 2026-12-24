@@ -178,6 +178,76 @@ module, although the two functions are defined in different files. The word
 still matters for what a container holds. A [label use](#use-reuse-a-label)
 stands for the instances its label found; `#a symbol` for their symbols.
 
+**Strong braces are a filter for a body.** Braces that hold a test (a child
+that names a start, or one written with [`some`](#some) or [`no`](#no))
+ask only the instances of the statement they follow that have a body; braces
+that only list filter nothing. What has a body is what the index records the
+text of:
+
+- a definition: a function's, a type's, a variable's (also one written
+  without an initializer);
+- a macro;
+- a file the build read;
+- the place of a directory or a module in a file.
+
+A prototype, an `extern`, a forward declaration, a comment and a file no
+compilation opened have none, so a required child never asks them. A
+prototype in a header is not a caller:
+
+```askl
+context project("linux")
+file("/linux/include/linux/fs.h") { has func { "kfree" } }         /* empty: fs.h holds prototypes */
+file("/linux/include/linux/fs.h") { has func symbol { "kfree" } }  /* the 11 functions fs.h declares whose definitions use kfree */
+file("/linux/include/linux/fs.h") { { "kfree" } }                  /* what fs.h's own text uses that uses kfree */
+```
+
+The first is empty, and its note names the mark: `` `"kfree"` matched
+symbols, but none of them relate to `has func`. Another instance of the same
+symbol does: write `has func symbol`. `` The third reaches through fs.h's
+references (a reference names a symbol, so it reaches the definitions too):
+the four functions it refers to whose definitions use kfree, among them
+`putname` and `__register_chrdev`, the macro `__putname`, and `slab.h`, which
+it includes. None of the prototypes fs.h declares is among them.
+
+A child that only lists asks nothing, so it lists what a prototype names too.
+In `ucx`, `malloc` is a prototype from the C library:
+
+```askl
+context project("ucx")
+func("malloc") { "size_t" }   /* empty: malloc has no body here to ask */
+func("malloc") { }            /* malloc, with size_t, __THROW and __attribute_malloc__ */
+```
+
+**Under `symbol` the symbol is asked as a whole.** When one of its instances
+has a body anywhere, the lines of all its instances count, the declarations'
+too. The kernel defines `cgroup_mutex` with `DEFINE_MUTEX(cgroup_mutex)`,
+which names only the macro, and declares it as `extern struct mutex
+cgroup_mutex;`:
+
+```askl
+context project("linux")
+data("cgroup_mutex") { "mutex" }          /* empty: the definition does not name mutex, the extern is not asked */
+data("cgroup_mutex") symbol { "mutex" }   /* cgroup_mutex and mutex, through the extern */
+```
+
+The first says `` `"mutex"` matched symbols, but none of them relate to
+`data("cgroup_mutex")`. Another instance of the same symbol does: write
+`data("cgroup_mutex") symbol`. `` A symbol that is only declared everywhere
+in the index has no body and is not asked, with the word or without.
+
+**What was not asked is said**, in the warnings, at the statement's words:
+
+| The answer says | What it means, and what to do |
+|---|---|
+| `` 20 symbols in `has func` are only declared here, so `{ "gfp_t" }` was not asked of them: write `has func symbol` to ask their definitions. `` | The answer is not empty, but the statement met prototypes of functions defined elsewhere that its braces did not ask. Write `symbol` where it says to ask those definitions too. It is said only where a definition exists elsewhere; a count that a read's limit stopped says "at least". |
+| `` `func("malloc")` is only declared in this index: it has no body to ask about `{ "size_t" }`. `` | The empty answer is about the index: no instance of the statement has a body to ask, with `symbol` or without. Nothing in the braces changes that; list what its declaration names with `{ }`. |
+| `` the `linux` index states no bodies, so `type("file")` could not be asked about `{ has field("f_op") }`: index the project again with a current indexer. `` | The index was written before indexers recorded bodies, so an instance without one may be a definition. The answer stands as far as it goes; index the project again with a current indexer to have it whole (see [what an index states](#what-an-index-states)). |
+
+The first row comes from `file("/linux/include/linux/slab.h") { has func {
+"gfp_t" } }`, which keeps the 8 functions slab.h defines whose text
+names `gfp_t`; `has func symbol` keeps 28, the 20 declared there and defined
+elsewhere among them.
+
 > **Caution: a name the index merges.** Every kernel driver defines its own
 > `init_module` and `cleanup_module`, and the index has one symbol for each
 > name, with thousands of instances. `symbol` on such a statement asks for
@@ -559,6 +629,7 @@ or, on a `context` line, every statement of its block.
 | `nested` | List exactly one structural level |
 | `forced`, `forced(calls)` | The line from the parent is drawn by the query, not read from the index; it requires nothing (see [forced](#forced)) |
 | `some` | The statement is required whatever it names (see [Required and optional statements](#required-and-optional-statements)) |
+| `no` | The parent is kept only when it has no such child; nothing of the statement is shown (see [no](#no)) |
 | `symbol` | The statement stands for symbols, all their instances together, instead of instances (see [Instances and the word `symbol`](#symbol)) |
 | `quiet` | In front of a top-level statement: computed, its labels too, and not drawn (see [Sources](#sources)) |
 | `limits(symbols=N, listing=M)` | This statement's own limits (see [limits](#limits-verb)) |
@@ -566,7 +637,8 @@ or, on a `context` line, every statement of its block.
 > **Which children filter is stated, not inferred from a marker**: see
 > [Required and optional statements](#required-and-optional-statements). A
 > child that names a start is required and filters its parent, any other is
-> optional and lists, and `some` makes one required.
+> optional and lists, `some` makes one required, and `no` turns the test
+> around.
 
 ### Logical and set words {#logical-and-set-words}
 
@@ -827,6 +899,9 @@ or lies between two that do; every other statement is **optional**.
   its own statement names, and is read from the parent's rows (`"vfs_read" {
   some func }` does not read every function). Beside a name it changes
   nothing.
+- **[`no`](#no)** in front keeps the parent only when it has no such
+  child: `func(g"vfs_*") { no "kfree" }` is the vfs_ functions that refer
+  to no kfree. Nothing of a `no` statement is shown.
 - An unnamed statement between two named ones is required too: in
   `dir("/linux/mm") { has func { calls "kfree" } }` the functions are kept
   only if they call kfree, and the directory only if it has such a
@@ -839,6 +914,15 @@ or lies between two that do; every other statement is **optional**.
 | `"main" { not "printf" }` | main, with everything it relates to that is not named printf |
 | `"main" { some writes data }` | main only if it writes some data |
 | `quiet @k "printf"; "main" { #k }` | main only if it relates to printf, as with the name |
+| `"main" { no "printf" }` | main only if it relates to no printf; nothing more is drawn |
+
+**A required child asks only a parent that has a body.** A required or `no`
+child is a test, and the braces that hold it filter the statement they
+follow to its instances with a body, as
+[Instances and the word `symbol`](#symbol) describes: a prototype, an
+`extern` or a forward declaration is never kept through it, even where its
+signature names the child. An optional child asks nothing, so a statement
+whose children all list keeps its prototypes and shows what they name.
 
 **An optional statement that finds nothing says so**, in a note at that
 statement, naming the statement it was read from:
@@ -1187,7 +1271,8 @@ gets the plain one, `` `X` found nothing that relates to `P` `` (see
 ### What an index states {#what-an-index-states}
 
 What an index states is observed when it is uploaded, per project: whether any
-reference states a role, and whether it has `declares` or `holds` rows.
+reference states a role, whether it has `declares` or `holds` rows, and
+whether it states its bodies.
 
 **The published indices state roles and have `declares` and `holds` rows.**
 The role words answer on the kernel, Kubernetes, kueue and UCX:
@@ -1213,6 +1298,18 @@ through that slot. On these indices:
 and `holds` find nothing and say the index has no such rows; and what a macro
 declared and what a slot holds are recorded as ordinary references, which
 `refs` lists. Index the project again with a current indexer to have them.
+
+**An index states its bodies** when its indexer records the text of every
+instance that has a body and of no other (see
+[what the C indexer records](/docs/c-indexing/#bodies)). An index written
+by a current indexer states them, and on it a required child asks only what
+has a body ([Instances and the word `symbol`](#symbol)). On an index that
+does not, an
+instance without a recorded body may still be a definition: a statement
+whose braces could not be asked of it is answered as far as it goes, and
+says ``the `linux` index states no bodies, so `type("file")` could not be
+asked about `{ has field("f_op") }`: index the project again with a current
+indexer`` (with the project's name and the statement's words).
 
 **A line with no word lists all four relationships on either kind of index**,
 so a query written without a word gives the same answer on both.
@@ -1423,6 +1520,24 @@ does list them. On a statement between two names it is not said: what
 `unnest` lets in there is kept only if it relates to the statements around
 it, and the notice cannot tell that without a read of its own.
 
+**Under [`no`](#no) the same law holds.** A `no` statement that names
+something tests folded symbols too, as any name finds them. One that names nothing leaves them out, as a listing does, so
+`no calls func` ("calls no function") does not test the folded functions,
+and says so where that changed which parents are kept. `unnest` on it tests
+them:
+
+```askl
+context project("linux")
+func(g"__x64_sys_*") { no calls func }          /* 454 kept: what calls only folded functions is kept */
+func(g"__x64_sys_*") { unnest no calls func }   /* 233 kept: the folded callees are tested too */
+```
+
+The first says `` at least 65 symbols in `func(g"__x64_sys_*")` are kept
+although they relate to folded (macro-generated) symbols: `no calls func`
+did not test them. Add `unnest` to test them (`unnest no calls func`), or
+name one. `` `unnest` does not look through a macro in between: that is two
+lines, not a folded symbol.
+
 ### any (Any Symbol Type)
 
 `any` is the type word that constrains **no** type. It behaves exactly like
@@ -1515,6 +1630,149 @@ A `some` that fails says why, in the response's warnings:
 ```
 
 See [Required and optional statements](#required-and-optional-statements).
+
+### no (required to find nothing) {#no}
+
+`no`, in front of a statement in braces, keeps the parent only when it has
+**no** such child. It is read from the parent's rows (the callers of
+`kfree` are never listed), and nothing of the `no` statement is shown:
+
+```askl
+context project("linux")
+func(g"vfs_*") { no "kfree" }   /* the 103 of the 108 vfs_ functions that refer to no kfree */
+```
+
+What the word in front of a statement in braces does to its parent:
+
+| In front | The parent is kept when | Shown |
+|---|---|---|
+| `some`, or the statement names a start | it has a body, and the statement finds something it relates to | what was found |
+| nothing, and the statement names no start (a listing) | always | what it relates to |
+| `no` | it has a body, and the statement finds nothing it relates to | nothing of the `no` statement |
+| [`forced`](#forced) | always | a line drawn to every row of the statement |
+
+"It has a body" is the [body rule](#symbol): a prototype, an `extern` or a
+function only declared is never kept through `no`. In `ucx`,
+`func("printf") { no "kfree" }` is empty and says `` `func("printf")` is
+only declared in this index: it has no body to ask about `{ no "kfree" }`.
+`` Write `symbol` on the parent to ask a symbol as a whole.
+
+**Braces act on the statement they follow.** `no "b" { "c" }` is "no b that
+relates to c", and `"a" { no "b" { no "c" } }` is "every b of a relates to
+c":
+
+```askl
+context project("linux")
+func("kvfree") { no func { "kmalloc" } }   /* kvfree: no function it refers to refers to kmalloc */
+func("kvfree") { no func { "kfree" } }     /* empty: a function it refers to refers to kfree */
+func("kvfree") { no func { no "kfree" } }  /* empty: is_vmalloc_addr, which it refers to, refers to no kfree */
+```
+
+A `no` statement that keeps its parent has no rows, so in its braces only
+what takes part in the test is allowed. The rest is refused, and the error
+says what to write instead:
+
+| Written | Refused with | Write instead |
+|---|---|---|
+| `func(g"vfs_*") { no func { data } }` | `` `data` under `no` only lists, and nothing under `no` is shown: write `some data` to make it part of the test `` | `no func { some data }` |
+| `func(g"vfs_*") { no @k "kfree" }` | `` `@k` under `no` would label rows the answer never shows: label a statement outside `no` `` | a label on a statement outside `no` |
+| `func("vfs_read") { no "kfree" { forced "vfree" } }` | `` `forced "vfree"` under `no` would draw from rows the answer never shows: write `forced "vfree"` or `{ forced "vfree" }` beside the `no` statement `` | one of the two forms below |
+
+The two forms beside the `no` statement draw from different rows:
+
+```askl
+context project("linux")
+func("vfs_read") { no "kfree" ; forced "vfree" }       /* vfs_read, with a line drawn from it to vfree */
+func("vfs_read") { no "kfree" ; { forced "vfree" } }   /* vfs_read, the 24 symbols it relates to, and a line from each of them to vfree */
+```
+
+`no` on a top-level statement is refused (`` `no` keeps a parent only when
+it has no such child, and a top-level statement has no parent: to test a
+parent, write the statement in its braces ``), and so are `no` on a
+`context` line, beside `some` and beside `forced`.
+
+**`no "b"` is not `some … and not "b"`.** `"a" { no "b" }` keeps an a that
+relates to no b at all. `"a" { some func and not "b" }` keeps an a that
+relates to some function other than b, whether or not it also relates to b:
+
+```askl
+context project("linux")
+func("kvfree") { no "kfree" }                  /* empty: kvfree refers to kfree */
+func("kvfree") { some func and not "kfree" }   /* kvfree, with is_vmalloc_addr and vfree */
+```
+
+The first says `` every `func("kvfree")` relates to `"kfree"`, so `no
+"kfree"` keeps none ``.
+
+**`no calls "x"` means no direct line.** A call through a macro or a helper
+is a longer path, and a longer path is written one statement per hop.
+`evdev_read` reaches `schedule` through two macros:
+
+```askl
+context project("linux")
+func("evdev_read") { no calls "schedule" }                              /* evdev_read: it calls no schedule directly */
+func("evdev_read") { refs macro { refs macro { calls "schedule" } } }   /* the path: wait_event_interruptible, __wait_event_interruptible, schedule */
+func(g"vfs_*") { no calls func { calls "kfree" } }                       /* the 101 vfs_ functions that call no function that calls kfree */
+```
+
+**Unknown inside `no` is never a yes.** What the braces under `no` reach is
+unknown when it has no body anywhere in the index (a function declared and
+defined nowhere): it counts as found, so the parent is not kept. A callee
+with a prototype and a definition is judged by its definition. A reference
+that states no role counts as a line under `no calls`. A `no` statement
+without braces (`no "b"`) asks nothing of its rows: a b only declared is a
+b. Where a read stops at its limit, the parents it could not decide are left
+out and the answer says "at least N".
+
+```askl
+context project("ucx")
+func(g"ucs_*alloc*") { no func { "ucs_fatal" } }   /* 25 of the 36 functions */
+```
+
+Ten of them call a function `ucx` only declares, so whether that function
+calls `ucs_fatal` is unknown, and the answer says `` 10 symbols in
+`func(g"ucs_*alloc*")` are left out: each relates to a `func` that is only
+declared in this index, so `{ "ucs_fatal" }` could not be asked of it. ``
+
+**What `no` did not test is said**, in the warnings, at the `no`
+statement's words:
+
+| The answer says | What it means, and what to do |
+|---|---|
+| `` `"kfreee"` matched no symbols, so `no "kfreee"` kept every `func(g"vfs_*")` `` | A name under `no` (or in its braces) found nothing, so nothing was tested: check the spelling. |
+| `` 10 symbols in `func(g"ucs_*alloc*")` are left out: each relates to a `func` that is only declared in this index, so `{ "ucs_fatal" }` could not be asked of it. `` | What they relate to has no body anywhere, so the test is unknown, and unknown is never a yes. |
+| `` 1 symbol in `func(g"vfs_*")` is left out: it refers to `"WARN_ON"` without stating a role, so `no calls` could not be decided for it. `no refs "WARN_ON"` asks for no reference at all. `` | The index does not say whether that reference is a call (invoking a macro states no role). Run the form it names to leave out every parent that refers to it at all. |
+| `` 2 symbols in `func(g"vfs_*")` are kept although they relate to what `hide(g"*inode*")` (line 2) hides: `no calls func` did not test it. Write `unhide` on it (`no calls func unhide`) to test everything. `` | `no` tests only what is not [hidden](#hide); said only when hiding changed which parents are kept. |
+| `` at least 65 symbols in `func(g"__x64_sys_*")` are kept although they relate to folded (macro-generated) symbols: `no calls func` did not test them. Add `unnest` to test them (`unnest no calls func`), or name one. `` | A `no` statement that names nothing leaves folded symbols out ([traversal modes](#traversal-modes)); said only when that changed which parents are kept. |
+| `` every `func("kvfree")` relates to `"kfree"`, so `no "kfree"` keeps none `` | The empty answer is the test's: every parent asked has the line. |
+| `` 3 symbols in `dir` are kept although they hold files the index did not read: `no "kfree"` did not test those files. `` | A file no compilation opened has no lines to test. |
+
+The hidden row comes from
+
+```askl
+context project("linux")
+context hide(g"*inode*")
+func(g"vfs_*") { no calls func }          /* 12 kept, 2 of them only because hidden callees were not tested */
+func(g"vfs_*") { no calls func unhide }   /* 10 kept */
+```
+
+A parent that is only declared gets the sentences of
+[the body rule](#symbol), quoting the braces (`{ no "kfree" }`). A call
+through a macro or a slot under `no` gets no notice: it is not a direct
+line.
+
+**`no` names no start.** A statement whose only name is under `no` starts
+from nothing definite and is refused, with the form that starts from every
+match:
+
+```text
+`func { no "kfree" }` starts from nothing definite, so it selects nothing: no statement in it names a start (a name such as `"main"`, a glob such as `g"vfs_*"`, or a source such as `search("…")` or `#label`).  To start from every match, write `all where func { no "kfree" }`
+```
+
+`all where func { no "kfree" }` is every function that refers to no kfree,
+read within its budget: on the kernel it says `` at least 1001 symbols in
+`all where func`: the read that found them stopped at its limit, … `` and
+shows 100 of them.
 
 ### Name selection (quoted strings)
 

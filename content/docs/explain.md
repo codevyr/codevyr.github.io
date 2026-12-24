@@ -129,8 +129,8 @@ query:
      relates  has|refs|declares|holds bare
      context
        project `project("linux")` line=1
-%5 = condition %3 in=%2 edge=has|refs|declares|holds visits=Reference,Instance : Set<Instance>
-%6 = condition %4 in=%3 edge=has|refs|declares|holds visits=Reference,Instance : Set<Instance>
+%5 = condition %3 in=%2 edge=has|refs|declares|holds visits=Reference,Instance bodies : Set<Instance>
+%6 = condition %4 in=%3 edge=has|refs|declares|holds visits=Reference,Instance bodies : Set<Instance>
 core %2 %3 %4 lines=%5,%6
 
 == execution ==
@@ -232,8 +232,32 @@ order they are written, each with its record:
 - `%4`, `"kfree"`, is in the braces of `%3` and names a start.
 
 `%5` and `%6` are the conditions: `%5` is how `%3` is reached from `%2`,
-`%6` how `%4` is reached from `%3`. The last line says that the three
-statements form one core joined by those two conditions.
+`%6` how `%4` is reached from `%3`. Both end with `bodies`: each is a test,
+so it starts only where its parent has a body (a definition, a file that was
+read, the place of a directory), never at a declaration or a comment; see
+[Instances and the word `symbol`](/docs/syntax/#symbol). The last line says
+that the three statements form one core joined by those two conditions.
+
+A statement written with `no` is not a condition but an `antijoin`, the test
+that removes from its parent every row from which a line runs to what the
+statement found. For `func(g"vfs_*") { no "kfree" }` the IR ends with
+
+```text
+%3 = statement `no "kfree"` line=1 : Set<Instance>
+     in       %2
+     no
+     role     required why=start
+     own      `"kfree"`
+     relates  has|refs|declares|holds bare
+     context
+       project `project("linux")` line=1
+%4 = antijoin %3 in=%2 edge=has|refs|declares|holds visits=Reference,Instance bodies : Set<Instance>
+core %2
+core %3
+```
+
+The `no` statement is a core of its own, resolved by itself before its
+parent is tested, and nothing it finds is drawn.
 
 **The execution block.** `limits:` gives the request's caps: a read that
 keeps a statement's rows keeps the rows of at most 1000 symbols (`read=`),
@@ -355,6 +379,7 @@ this section from that file whenever it changes.
 | Token | Meaning |
 |---|---|
 | `alternative` | one of the ways the choice on the line above was chosen among, each printed, the chosen one too, in the order compared: on a core, a statement it can be read from (root=); on a stage read, a neighbour it can be walked from (from=), or a statement its core can be read from; on a ring, a cut statement it can be read around; with what the estimator said its read works (work=), and the type cut when it is known to be cut; none when fewer than two were compared or nothing was known of any |
+| `antijoin` | the test by which a statement written with no removes from its parent (in=) every row from which a line runs to what the statement ended with; the statement is resolved by itself first, and nothing it finds is drawn; under a compiled read, the antijoin that read tested of its parent's rows, driven from them, and how the statement was read (how=ids: whole by itself, a test from the smaller side; how=walk: walked to from the parent's rows), nothing of it kept |
 | `arm` | one arm of a walk: the relation it walks (refs or has), its kind, its budget, the row type it visits and, when counted, how many it reaches |
 | `compiled` | the compiled read of a core, issued for its root: one SQL statement that walks outward from the root, keeps the rows every condition admits, and reads each statement back out from what its neighbour kept |
 | `condition` | the link by which a statement is reached from its parent (in=) when both are statements of one core, as a read of its own |
@@ -384,6 +409,7 @@ this section from that file whenever it changes.
 | `context` | the record of its block: what the context lines of the blocks around it hold for it |
 | `drawn` | written with forced: a relation to its parent that is drawn and requires nothing |
 | `in` | the statement whose braces hold it; top when none does |
+| `no` | written with no: its parent keeps a row only when it has no such child; resolved by itself, and not drawn |
 | `own` | the terms it wrote itself |
 | `quiet` | written with quiet: computed but not drawn, and neither are the statements in its braces |
 | `relates` | its relationship to the statement it is in |
@@ -508,6 +534,7 @@ this section from that file whenever it changes.
 | `why=cheapest` | of every statement the core can be read from, the one whose read works the least (rows over the budget they are read under, summed; a range certainly below another first, else measured, else guessed, unknown the largest), a tie to the lower number; rows=: its own count |
 | `why=depth` | one of its reads would nest its tests deeper than the budget a read may nest |
 | `why=first` | nothing is known of the work of any statement the core can be read from: the first written that names a start |
+| `why=no` | written with no: it starts its own component, resolved by itself before its parent is tested |
 | `why=some` | written with some: required, whatever it names |
 | `why=start` | it names where to start: a name, a glob, or a source that is not all |
 | `why=tests` | one of its reads would hold more tests than the budget a read may hold |
@@ -518,6 +545,7 @@ this section from that file whenever it changes.
 | Token | Meaning |
 |---|---|
 | `bare` | no relationship word was written: the edge read is the bare one |
+| `bodies` | the line selects its parent: it starts only where what the parent stands for has a body: at an instance that has one (a definition, a file that was read, a place of a container), never at a declaration or a comment; under `symbol`, at any instance of a symbol one of whose instances has one |
 | `cached_read` | a read through the result cache |
 | `calls` | the relationship word calls: asks for the references whose token is the callee of a call, a call through a struct field too |
 | `carried` | the words reach the braces below too |
