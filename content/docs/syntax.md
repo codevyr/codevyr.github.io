@@ -431,7 +431,7 @@ prints both ways to join them:
 | `macro func` | `macro or func` |
 | `func("open") data("fops")` | `func("open") or data("fops")` |
 | `project("a") project("b")` | `project("a") or project("b")` |
-| `has refs` | `has or refs` |
+| `has refs` | `has or refs` (either), or `has and refs` (both, [the pair test](#pair-test)) |
 
 ```text
 two name expressions side by side, `"open"` and `"close"`: a statement holds
@@ -670,6 +670,11 @@ The function that holds a match is `func { has search("…") }`.
   no function it refers to refers to kfree); a set step works between two
   whole sets, fixed before it runs.
 
+Over one parent, `{ all minus #x }`, with `#x` labelled from that parent's
+own lines, says what `and not` between relationship words says ([the pair
+test](#pair-equals)). The two differ on a line that states no role and under
+several parents.
+
 An operand whose own statement left something out (a symbol only declared,
 a folded one, a hidden one) keeps its own notice; the step adds none.
 
@@ -846,7 +851,7 @@ or, on a `context` line, every statement of its block.
 
 | Word | Description |
 |------|-------------|
-| `or`, `and`, `not` | Join tests (see [Boolean Operators](#boolean-operators)) |
+| `or`, `and`, `not` | Join tests (see [Boolean Operators](#boolean-operators)), and join relationship words (see [the pair test](#pair-test)) |
 | `union` | Joins sources: the rows of either (see [the set steps](#set-steps)) |
 | `minus` | The rows of the left source whose symbol is not among the right's (see [the set steps](#set-steps)) |
 | `intersect` | The rows of both sources whose symbol is among the other's (see [the set steps](#set-steps)) |
@@ -886,11 +891,13 @@ Inside an expression a word contributes only its test — `file or dir
 { … }` does not switch the scope to containment; write `has` explicitly.
 
 **Relationship words are an expression of their own.** `has`, `refs`,
-`declares`, `holds` and the role words join with each other, with `or` and
-parentheses only (`{ calls or holds … }`), and never with a test:
-`func and has` is an error that says to write them side by side, and `func
-or calls` is not supported yet (the error offers both readings). See
-[Joining relationship words](#relationship-or).
+`declares`, `holds` and the role words join with each other, with `or`,
+`and`, `not` and parentheses (`{ calls or holds … }`, `{ refs and not calls
+… }`), and never with a test: `func and has` is an error that says to write
+them side by side, and `func or calls` is refused with both readings. `or`
+is a line of either; `and` and `not` test the pair of parent and child as a
+whole. See [Joining relationship words](#relationship-or) and [the pair
+test](#pair-test).
 
 **Three rules keep expressions predictable:**
 
@@ -1329,10 +1336,10 @@ A role word narrows `refs`: it never matches containment, a `declares` or a
 - **A role is one role.** `{ writes "hook" }` does not list a function that
   only calls `hook`.
 
-### Joining relationship words: `or` {#relationship-or}
+### Joining relationship words: `or`, `and`, `not` {#relationship-or}
 
-**Relationship words join with `or`, and a pair matches if any of its edges
-does.** Parentheses group; there is nothing else to group with.
+**Relationship words join with `or`, `and` and `not`, and parentheses
+group.** `or` is a line of either: a pair matches if any of its edges does.
 
 ```askl
 { calls or has "kfree_sensitive" }        /* whoever calls it or contains it */
@@ -1341,6 +1348,11 @@ does.** Parentheses group; there is nothing else to group with.
 { has or refs or declares or holds "x" }  /* the default, spelled out */
 func or data { calls or holds "x" }       /* a type group on the parent, a relationship group on the child */
 ```
+
+`and` and `not` ask about the pair as a whole, not about one line:
+`"vfs_read" { calls and reads field }` is what `vfs_read` both calls and
+reads, and `"vfs_read" { refs and not calls }` what it refers to and never
+calls. See [the pair test](#pair-test).
 
 On one statement a type expression and a relationship expression stand side
 by side (`calls or holds func or data`). They never mix inside one
@@ -1351,9 +1363,8 @@ expression. Joined with `and`, they are the two side by side:
 ```
 
 Joined with `or`, `func or calls` would be a test on each child: "keep a
-child that is a function or that is reached by a call". That is not
-supported yet (it needs the line and the symbol tested in one read), and
-the error offers both spellings that run today — the two side by side for a
+child that is a function or that is reached by a call". It is refused, and
+the error offers both spellings that run: the two side by side for a
 child that is both, and two sibling statements for either:
 
 ```
@@ -1374,15 +1385,194 @@ holds one expression of each kind. Join them with `and` (all hold) or with
 `or` (any holds): `has and refs`, or `has or refs`
 ```
 
-**`and` and `not` are not supported yet.** A pair of symbols can have several
-edges — a file contains a function *and* calls it — so "both" and "not" would
-have to be decided for the pair as a whole, which one test on one edge cannot
-do. They are refused with what to write instead:
+### `and` and `not`: the pair test {#pair-test}
 
+**`and` and `not` between relationship words test the pair, not one line.**
+The pair is one instance of the parent and one target symbol, and the
+expression is judged over all the lines between them:
+
+- The parent instance is one with a body (the [body rule](#symbol)). Under
+  `symbol` it is the symbol as a whole. A container (a file, a directory, a
+  module) is itself, and its lines are the lines of what it contains, at any
+  depth.
+- `A and B` is true when the pair has a line of `A` and a line of `B`: the
+  same line, or two different ones.
+- `not A` is true when the pair has a line and none of its lines is an `A`.
+- `A or B` stays what it is: a line of either.
+
+```askl
+context project("linux")
+"vfs_read" { calls and reads field }                       /* file_operations.read: vfs_read reads the slot, then calls through it */
+func(g"*_probe") { calls and writes "read" }               /* 4 probe functions, each assigns its own .read slot and calls through it */
+"vfs_read" { refs and not calls }                          /* file.f_op, file.f_mode, file_operations.read_iter, and 15 undecided (below) */
+func(g"io_*") { refs and not calls "kfree" }               /* io_free_alloc_caches, io_futex_cache_free, io_rsrc_cache_free: they pass kfree along */
+file("/linux/fs/read_write.c") { has and not refs func }   /* the 30 functions the file contains and nothing in it refers to */
+file("/linux/fs/read_write.c") { calls and has func }      /* the 62 functions the file both contains and calls */
+"vfs_read" { context refs and not calls; field }           /* on a context line: the same three fields */
 ```
-`and` between relationships is not supported yet: `calls and writes` would have to be decided for the pair as a whole. Ask each in its own query.
-`not calls` is not supported yet: name what you want: `writes or takes`, `refs`, `declares`.
+
+The expression works wherever a relationship word does: on a listing, on a
+child that names a start, under `some` and `no`, and on a `context` line.
+
+**An empty `and` says what `or` would list.** When an `and` keeps nothing and
+the same words joined with `or` find something, the answer says so.
+`"vfs_read" { calls and has }`:
+
+```text
+nothing `"vfs_read"` relates to is both `calls` and `has`, so `calls and has` keeps none: `calls or has` lists either
 ```
+
+#### A bare `not` is literal {#bare-not}
+
+**`not calls` is what the parent relates to at all, by any of the four
+relationships, and never calls.** It is neither `no calls` (the parent calls
+nothing) nor `writes or takes` (some line that is not a call). On
+`read_write.c` the three read differently:
+
+```askl
+context project("linux")
+file("/linux/fs/read_write.c") { not calls func }                /* 49 functions: the file contains or names each, and calls none of them */
+file("/linux/fs/read_write.c") { no calls func }                 /* empty: the file calls some function */
+file("/linux/fs/read_write.c") { has or writes or takes func }   /* every function with a line that is not a call, called elsewhere in the file or not */
+```
+
+#### What a true pair shows {#pair-shows}
+
+**With `has` in the conjunction, a true pair shows the instances the parent
+contains; with reference words only, every row of the symbol.** `has` beside
+a reference word is true of a pair when the parent contains an instance of
+the target. In the header `fs.h`:
+
+```askl
+context project("linux")
+file("/linux/include/linux/fs.h") { calls and has func }   /* dentry_open with its prototype in fs.h only */
+file("/linux/include/linux/fs.h") { calls func }           /* dentry_open with the prototype and its definition in fs/open.c */
+```
+
+In `func(g"io_*") { refs and not calls "kfree" }` above, `kfree` is shown
+with all four of its instances.
+
+**`nested` chooses which rows of a true pair are shown, never what the pair
+is.** It shows one level down, as on any listing; `has` and the references
+still count at any depth:
+
+```askl
+context project("linux")
+dir("/linux/fs/proc") { nested has and not refs file }   /* the 34 files directly in fs/proc that nothing in the directory refers to; fd.h and internal.h are included */
+dir("/linux/fs/proc") { nested has and not refs func }   /* empty: no function sits one level below a directory */
+```
+
+#### A role a line does not state {#pair-unknown}
+
+**A line that states no role leaves its pair undecided.** On the kernel
+index, references to types, constants and macros state none
+([role words](#role-words)), so whether `vfs_read` calls `EBADF` is not
+known. A pair is shown, and a parent kept, only where the expression is
+known to be true; the answer shows what is known and counts the rest.
+`"vfs_read" { refs and not calls }` shows three fields and says:
+
+```text
+`refs and not calls` passed over 15 symbols that `"vfs_read"` names without stating a role: `EBADF`, `EFAULT`, `EINVAL` and 12 more. Whether they are what `refs and not calls` asks for is not known; `refs` in its place lists them, and a type word (`refs and not calls func`) asks only what states a role
+```
+
+A type word leaves out the targets that state no role:
+`"vfs_read" { refs and not calls func }` is empty, since `vfs_read` calls
+every function it refers to, and passes over nothing.
+
+**Under `no`, an undecided pair counts as present**, so the parent is left
+out, as [unknown inside `no`](#no) always is:
+
+```askl
+context project("linux")
+func(g"vfs_*") { no refs and not calls "EBADF" }   /* 96 of the 108 vfs_ functions */
+```
+
+```text
+12 symbols in `func(g"vfs_*")` are left out: each refers to `"EBADF"` without stating a role, so `no refs and not calls` could not be decided for it. `no refs "EBADF"` asks for no reference at all.
+```
+
+#### Where it is another spelling, and where not {#pair-equals}
+
+**Where the child names one symbol, the pair test is the two sibling
+lines.** `refs and not calls "x"` is `{ refs "x" ; no calls "x" }`: the same
+parents, and the same handling of a role that is not stated. Both give the
+same three io_ functions:
+
+```askl
+context project("linux")
+func(g"io_*") { refs and not calls "kfree" }
+func(g"io_*") { refs "kfree" ; no calls "kfree" }
+```
+
+It differs where nothing else can say it:
+
+- **The child is several symbols** (a type word, a glob, a name that several
+  symbols share). The pair asks "of one target"; two lines ask "of some
+  target, and of no target":
+
+  ```askl
+  context project("linux")
+  func(g"vfs_*") { some calls and not reads field }    /* 6: vfs_get_link, vfs_get_tree, vfs_llseek, vfs_mmap, vfs_mmap_prepare, vfs_readlink */
+  func(g"vfs_*") { some calls field ; no reads field }  /* empty: each of them reads some other field */
+  ```
+
+  The six each call through a slot they never read (no test for `NULL`
+  first).
+- **A listing.** Two lines cannot pair one target with one parent.
+- **Under `no`.** `func(g"vfs_*") { no refs and not calls func }` is the vfs_
+  functions that call every function they refer to: 107 of the 108. The one
+  left out is `vfs_get_super`, which refers to `set_anon_super_fc` and does
+  not call it (`func("vfs_get_super") { refs and not calls func }`).
+
+**Over one parent, the [set steps](#set-steps) say the same**, with a label
+for the lines to remove:
+
+```askl
+context project("linux")
+quiet file("/linux/fs/read_write.c") { @r refs func }; file("/linux/fs/read_write.c") { has (all minus #r) where func }   /* the same 30 as has and not refs func */
+quiet file("/linux/fs/read_write.c") { @c calls func }; file("/linux/fs/read_write.c") { (all minus #c) where func }    /* the same 49 as not calls func */
+```
+
+They differ in two places:
+
+- **A line that states no role.** `minus` asks nothing of its rows, so it
+  keeps a target whose lines state no role as "not called"; the pair test
+  shows what is known and counts the rest.
+  `quiet "vfs_read" { @c calls }; "vfs_read" { refs all minus #c }` lists 18,
+  where `"vfs_read" { refs and not calls }` shows 3 and counts 15.
+- **Several parents.** A label forgets which parent a row came from, so
+  `minus` removes a target when any parent refers to it. The pair test asks
+  each parent its own question:
+
+  ```askl
+  context project("linux")
+  dir("/linux/fs/proc") { has file { has and not refs func } }   /* per file: 73 functions, most of them prototypes in internal.h, which refers to none of them */
+  ```
+
+#### C: exported functions {#pair-exported}
+
+**`has and not refs func` on a C file leaves out every exported function.**
+The `f` in `EXPORT_SYMBOL(f)` is a reference from the file to `f` (it takes
+`f`), so the pair (file, `f`) has a line. On `read_write.c` the 30 above are
+only the syscall stubs (`__x64_sys_read`, `__ia32_sys_write`, …), and
+`kernel_read`, which the file exports, is not among them. For the file's
+functions it never calls, write `has and not calls func`:
+
+```askl
+context project("linux")
+file("/linux/fs/read_write.c") { has and not calls func }   /* 45, kernel_read and kernel_write among them */
+```
+
+#### What is refused {#pair-refusals}
+
+| Written | The error says | Write instead |
+|---|---|---|
+| `"vfs_read" { calls and not refs }` | `` `calls and not refs` can never match: a call is a reference. Keep one of them `` | `calls`, or `refs and not calls` |
+| `"vfs_read" { calls and not calls }` | `` `calls and not calls` can never match: no pair has a call between its two and none. Keep one of them `` | `calls`, or `not calls` |
+| `"vfs_read" { not has and not refs and not declares and not holds }` | `` `not has and not refs and not declares and not holds` can never match: these are all the ways two symbols relate. Remove one of them `` | the words you mean; for a parent that relates to no such child, [`no`](#no) |
+| `"vfs_read" { not (not calls) }` | `` double negation: `not not` cancels itself — remove both `` | `calls` |
+| `"main" { func or calls "a" }` | `` `func or calls` joins a test and a relationship word with `or`, … `` (above) | `calls func "a"`, or `func "a"; calls "a"` |
+| `"vfs_read" { has refs }` | `` two relationship expressions side by side, `has` and `refs`: … `` (above) | `has and refs`, or `has or refs` |
 
 ### What a word passed over: notices {#relationship-notices}
 
@@ -1710,7 +1900,9 @@ name something: folded symbols stay out by default, and `unnest` brings them
 in. `nested` lists one level on a statement that lists; on a statement
 between two names it changes nothing, and its lines mean what their words
 mean: `has` is containment at any depth. On a statement that names something
-no mode changes anything.
+no mode changes anything. Under `and` and `not` between relationship words,
+too, `nested` chooses which rows of a true pair are shown and never what the
+pair is ([what a true pair shows](#pair-shows)).
 
 ```askl
 dir("dir_root") { has file { has "data_d" } }          /* the file between them */
@@ -1966,7 +2158,9 @@ does not.
 unknown when it has no body anywhere in the index (a function declared and
 defined nowhere): it counts as found, so the parent is not kept. A callee
 with a prototype and a definition is judged by its definition. A reference
-that states no role counts as a line under `no calls`. A `no` statement
+that states no role counts as a line under `no calls`, and a pair that
+`and` or `not` cannot decide counts as present under `no refs and not
+calls` ([the pair test](#pair-unknown)). A `no` statement
 without braces (`no "b"`) asks nothing of its rows: a b only declared is a
 b. Where a read stops at its limit, the parents it could not decide are left
 out and the answer says "at least N".

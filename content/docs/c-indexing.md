@@ -347,7 +347,10 @@ so there `refs` lists it and `declares` finds nothing; see
 - **Directly.** The fields of a struct that the same invocation named are
   reached through the struct, not from the macro.
 - **Introduced.** Only a definition or the first declaration counts.
-  `EXPORT_SYMBOL(foo)` declares `foo` again and does not lead to it. A
+  `EXPORT_SYMBOL(foo)` declares `foo` again and does not lead to it (the
+  file that writes it does refer to `foo`, so `has and not refs func` on a
+  file leaves exported functions out: see [the pair
+  test](/docs/syntax/#pair-exported)). A
   file-scope variable with no `extern` is a definition even without an
   initializer, so `DEFINE_PER_CPU(struct rq, runqueues)` leads to `runqueues`,
   as does the `DECLARE_PER_CPU` in a header that announced it first.

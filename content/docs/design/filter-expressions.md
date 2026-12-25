@@ -85,13 +85,18 @@ offers only its predicate, as a filter.
 
 **Relationship words** (`has`, `refs`, `declares`, `holds`, `calls`,
 `writes`, `takes`, `reads`) say how a statement is reached from its parent.
-An expression of them never becomes a `CompoundVerb`: it is folded at once
-into one `Relationship`, the union of the words' edges, and consumed as a
-single word would be. Only `or` folds. `and` and `not` are refused as not
-supported yet: read on a parent–child pair as a whole ("it both calls and
-writes it") they mean something no single row test can decide. A test and a
-relationship word in one expression are refused with both readings spelled
-out (`func or calls` → `calls func`, or the two statements `func; calls`).
+An expression of them never becomes a `CompoundVerb`: it is consumed as a
+single word would be. An `or` of words is a line of either, the union of the
+words' edges. `and` and `not` are read on the parent–child pair as a whole
+("it both calls and writes it", "it refers to it and never calls it"): one
+parent instance and one target symbol, judged over all the lines between
+them, which no single row test can decide. A line that states no role leaves
+its pair undecided; a pair is kept only where the expression is known true,
+and under `no` an undecided pair counts as present. A conjunction no pair
+can make true (`calls and not refs`) and a double negation are refused. See
+[the pair test](/docs/syntax/#pair-test). A test and a relationship word in
+one expression are refused with both readings spelled out (`func or calls` →
+`calls func`, or the two statements `func; calls`).
 
 Inside a test expression a word contributes only its predicate. The gate is
 per verb, `Verb::compound_admission`: names, globs, type words, `project`
